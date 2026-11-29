@@ -2401,7 +2401,7 @@ document.getElementById('schedConfirm').addEventListener('click', async () => {
     }
     if (code === 'booking_started' || code === 'past_cutoff') { alertBox('schedAlert', escapeHtml(BOOKING_STARTED_TEXT), 'error'); await refreshBooking(); return; }
     rpcFail('schedAlert', res.error);
-    if (code === 'already_booked' || code === 'already_completed' || code === 'request_pending' || code === 'no_active_booking' || code === 'booking_closed') await refreshBooking();
+    if (code === 'already_booked' || code === 'already_completed' || code === 'request_pending' || code === 'no_active_booking' || code === 'booking_closed' || code === 'changes_locked') await refreshBooking();
     return;
   }
 
