@@ -1783,7 +1783,7 @@ function renderDashboardPictorial(loadError){
       ${locked ? '' : `<div class="arrive-note">${arriveByHtml(b.slot_start)}</div>`}
       <div class="dbx-chips">${chip(when, !locked)}${schoolChip}${chip(st.pending_request ? 'Request pending' : !locked && changesLocked() ? 'Final' : 'Booked')}</div>
       <div class="dbx-acts">
-        <button type="button" class="btn btn-primary" id="dbCalBtn">Add to calendar</button>
+        <button type="button" class="btn btn-primary" id="dbCalBtn" aria-haspopup="menu" aria-expanded="false">Add to calendar</button>
         ${noChange ? '' : '<button type="button" class="btn btn-ghost" id="dbReschedBtn">Reschedule</button>'}
       </div>`;
     return;
@@ -1825,7 +1825,7 @@ function renderDashboardPictorial(loadError){
   box.closest('.dbx-row').classList.add('solo');
 }
 document.getElementById('dbPictorial').addEventListener('click', (e) => {
-  if (e.target.closest('#dbCalBtn')) { downloadBookingIcs(); return; }
+  if (e.target.closest('#dbCalBtn')) { openCalMenu(e.target.closest('#dbCalBtn')); return; }
   const go = e.target.closest('[data-goto-tab]');
   if (go) { showTab(go.dataset.gotoTab); window.scrollTo(0, 0); return; }
   if (e.target.closest('#dbReschedBtn')) {
@@ -1902,7 +1902,7 @@ function renderAppointments(loadError){
   const actions = `<div class="appt-actions">
        ${locked ? '' : `<button type="button" class="btn btn-primary btn-inline" data-request="reschedule">Reschedule</button>
        <button type="button" class="btn btn-ghost btn-inline" data-request="cancel">Cancel booking</button>`}
-       <button type="button" class="btn btn-ghost btn-inline" id="apptCalendarBtn">Add to calendar</button>
+       <button type="button" class="btn btn-ghost btn-inline" id="apptCalendarBtn" aria-haspopup="menu" aria-expanded="false">Add to calendar</button>
      </div>`;
 
   list.innerHTML = `
@@ -1917,6 +1917,69 @@ function renderAppointments(loadError){
     </div>`;
 }
 
+// "Add to calendar" opens a small menu: Google Calendar (opens a pre-filled event in Google Calendar,
+// works on Android and computers) or an .ics file (Apple Calendar on iPhone/Mac, Outlook).
+const CAL_TITLE = 'Graduation pictorial — Grad Pro Studios';
+const CAL_BTNS = '#dbCalBtn, #apptCalendarBtn, #schedDoneCal';
+function calDetails(b){
+  const school = bookingState && bookingState.school ? bookingState.school + ' ' : '';
+  return `${school}graduation pictorial. Please arrive by ${arriveByTime(b.slot_start)} (${ARRIVE_EARLY_MIN} minutes early). Your schedule is also on your dashboard at gradprostudios.com/dashboard`;
+}
+function calStamp(iso){ return new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+function googleCalUrl(b){
+  const q = new URLSearchParams({
+    action: 'TEMPLATE', text: CAL_TITLE,
+    dates: `${calStamp(b.slot_start)}/${calStamp(b.slot_end || b.slot_start)}`,
+    details: calDetails(b), ctz: MANILA_TZ,
+  });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+function closeCalMenu(){
+  const m = document.getElementById('calMenu');
+  if (!m) return;
+  const btn = document.querySelector('[aria-controls="calMenu"]');
+  if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.removeAttribute('aria-controls'); }
+  m.remove();
+}
+function openCalMenu(btn){
+  const wasOpenHere = btn.getAttribute('aria-expanded') === 'true';
+  closeCalMenu();
+  const b = bookingState && bookingState.booking;
+  if (!b || wasOpenHere) return;
+  const m = document.createElement('div');
+  m.id = 'calMenu';
+  m.className = 'cal-menu';
+  m.setAttribute('role', 'menu');
+  m.innerHTML = `
+    <a role="menuitem" href="${escapeHtml(googleCalUrl(b))}" target="_blank" rel="noopener" data-cal-google>Google Calendar</a>
+    <button type="button" role="menuitem" data-cal-ics>Apple / Outlook (.ics)</button>`;
+  document.body.appendChild(m);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.setAttribute('aria-controls', 'calMenu');
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight;
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+  const top = r.bottom + 6 + h > window.innerHeight - 8 ? r.top - 6 - h : r.bottom + 6;
+  m.style.left = left + 'px';
+  m.style.top = Math.max(8, top) + 'px';
+  m.querySelector('[role=menuitem]').focus();
+}
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('calMenu') || e.target.closest(CAL_BTNS)) return;
+  if (e.target.closest('[data-cal-ics]')) downloadBookingIcs();
+  closeCalMenu();
+});
+// Capture phase on window so Escape closes only this menu, not the schedule modal behind it.
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !document.getElementById('calMenu')) return;
+  e.stopPropagation();
+  const btn = document.querySelector('[aria-controls="calMenu"]');
+  closeCalMenu();
+  if (btn) btn.focus();
+}, true);
+window.addEventListener('resize', closeCalMenu);
+window.addEventListener('scroll', closeCalMenu, true);
+
 // Downloads an .ics file so the student can add the pictorial to their phone's calendar.
 function downloadBookingIcs(){
   const b = bookingState && bookingState.booking;
@@ -1927,7 +1990,7 @@ function downloadBookingIcs(){
     `UID:${b.id}@gradprostudios`, `DTSTAMP:${stamp(new Date().toISOString())}`,
     `DTSTART:${stamp(b.slot_start)}`, `DTEND:${stamp(b.slot_end || b.slot_start)}`,
     'SUMMARY:Graduation pictorial — Grad Pro Studios',
-    `DESCRIPTION:${(bookingState.school || '').replace(/[,;\\]/g, ' ')} graduation pictorial. Please arrive by ${arriveByTime(b.slot_start)} (${ARRIVE_EARLY_MIN} minutes early).`,
+    `DESCRIPTION:${calDetails(b).replace(/[,;\\]/g, ' ')}`,
     'BEGIN:VALARM', 'TRIGGER:-PT2H', 'ACTION:DISPLAY', 'DESCRIPTION:Pictorial in 2 hours', 'END:VALARM',
     'END:VEVENT', 'END:VCALENDAR',
   ].join('\r\n');
@@ -1949,7 +2012,7 @@ document.addEventListener('click', (e) => {
 });
 
 document.getElementById('appointmentsList').addEventListener('click', async (e) => {
-  if (e.target.closest('#apptCalendarBtn')) { downloadBookingIcs(); return; }
+  if (e.target.closest('#apptCalendarBtn')) { openCalMenu(e.target.closest('#apptCalendarBtn')); return; }
   const btn = e.target.closest('#apptWithdrawBtn');
   if (!btn) return;
   clearAlert('apptAlert');
@@ -2449,7 +2512,7 @@ document.getElementById('schedDoneClose').addEventListener('click', () => {
   const b = bookingState && bookingState.booking;
   if (b) alertBox('apptAlert', `Your pictorial ${lastBookedMode === 'book' ? 'is booked for' : 'is now moved to'} <strong>${escapeHtml(fmtManilaDate(b.slot_start))}, ${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))}</strong>.`, 'success');
 });
-document.getElementById('schedDoneCal').addEventListener('click', () => downloadBookingIcs());
+document.getElementById('schedDoneCal').addEventListener('click', (e) => openCalMenu(e.currentTarget));
 
 /* -------------------- RENDER PROFILE GRID -------------------- */
 function renderProfileGrid(){
