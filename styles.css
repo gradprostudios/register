@@ -1111,6 +1111,13 @@ body.modal-open{overflow:hidden;}
 .dbx-head h1{font-family:var(--font-display); font-size:clamp(26px, 2.6vw, 34px); margin:6px 0 4px; color:var(--fg); overflow-wrap:anywhere;}
 .dbx-head p{margin:0; color:var(--fg-muted); font-size:14px;}
 .dbx-row{display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:18px; align-items:stretch;}
+/* "Your photos are ready" strip above the dashboard cards */
+.dbx-photos{display:flex; align-items:center; gap:14px; margin:0 0 18px; padding:16px 20px; background:var(--dash-card); border-radius:16px; box-shadow:var(--dash-shadow); border-left:4px solid var(--maroon);}
+.dbx-photos[hidden]{display:none;}
+.dbx-photos-text{flex:1; min-width:0; font-size:14px; line-height:1.5; color:var(--fg-muted);}
+.dbx-photos-text strong{display:block; color:var(--fg); font-size:15px;}
+.dbx-photos .btn{flex:none; width:auto; margin:0;}
+@media (max-width:560px){ .dbx-photos{flex-wrap:wrap;} .dbx-photos .btn{width:100%;} }
 .dbx-row.solo{grid-template-columns:1fr;}
 .dbx-card[hidden]{display:none;}
 .dbx-card{background:var(--dash-card); border-radius:16px; padding:22px 24px; box-shadow:var(--dash-shadow); min-width:0;}

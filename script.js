@@ -1563,7 +1563,7 @@ async function loadDashboard(profile){
 
   renderDbDate();
   renderNotices();
-  renderSoftCopies();
+  refreshPhotos();
   renderSocialList();
   cpReset();
   clearAlert('cpAlert');
@@ -2939,24 +2939,78 @@ document.getElementById('cookieAcceptBtn').addEventListener('click', () => {
 
 showCookieBannerIfNeeded();
 
-/* -------------------- SOFT COPIES: reads the Drive folder columns on the Clients row -------------------- */
-function softCopyRowHTML(label, url, expiresAt){
-  const ms = new Date(expiresAt) - Date.now();
-  const active = !!url && ms > 0;
-  const days = Math.ceil(ms / 86400000);
-  const exp = new Date(expiresAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const msg = active ? `Access ends ${exp} (${days} day${days === 1 ? '' : 's'} left). Open it with the email you registered with. If asked, request a PIN and check that inbox.` : 'This link has expired. Please contact the studio to request a new one.';
-  const btn = active ? `<div class="notice-meta"><a class="btn btn-primary btn-inline" href="${escapeHtml(url)}" target="_blank" rel="noopener">Open folder</a></div>` : '';
-  return `<div class="notice-row full"><div class="notice-title">${label}<span class="appt-status ${active ? 'confirmed' : ''}">${active ? 'Available' : 'Expired'}</span></div><div class="notice-body">${msg}</div>${btn}</div>`;
+/* -------------------- PHOTOS: soft-copy links delivered by the studio (table photo_deliveries) --------------------
+   The studio's Apps Script shares each student's Drive folder and saves the link. The link is open for 7 days;
+   the first time the student opens it, it stays open 7 days from then. After that the server stops returning it. */
+const PHOTO_LABEL = { edited: 'Edited photos', raw: 'RAW photos' };
+let photoDeliveries = [];
+
+function photoDate(iso){
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: MANILA_TZ });
+}
+function photoIsOpen(d){ return !!d.url && new Date(d.expires_at) > Date.now(); }
+
+function photoRowHTML(d){
+  const label = PHOTO_LABEL[d.kind] || 'Photos';
+  if (!photoIsOpen(d)) {
+    return `<div class="notice-row full"><div class="notice-title">${label}<span class="appt-status">Expired</span></div>
+      <div class="notice-body">This link closed on ${photoDate(d.expires_at)}. If you still need these photos, message the studio.</div></div>`;
+  }
+  const days = Math.max(1, Math.ceil((new Date(d.expires_at) - Date.now()) / 86400000));
+  const when = `Open until ${photoDate(d.expires_at)} (${days} day${days === 1 ? '' : 's'} left).`;
+  const firstOpen = d.first_opened_at ? '' : ' Once you open it, you have 7 days from then to save your photos.';
+  return `<div class="notice-row full"><div class="notice-title">${label}<span class="appt-status confirmed">Ready</span></div>
+    <div class="notice-body">${when}${firstOpen}
+It opens in Google Drive. Tap <strong>Download all</strong> (or the ⋮ menu, then Download) to save everything. Use Wi-Fi if you can.</div>
+    <div class="notice-meta"><a class="btn btn-primary btn-inline" href="${escapeHtml(d.url)}" target="_blank" rel="noopener" data-photo-kind="${escapeHtml(d.kind)}">Open ${d.kind === 'raw' ? 'RAW photos' : 'edited photos'}</a></div></div>`;
 }
 
-function renderSoftCopies(){
+function renderPhotos(){
   const list = document.getElementById('softCopyList');
-  if (!list) return;
-  const p = currentProfile || {};
-  const items = [['RAW photos', p.raw_folder_url, p.raw_expires_at], ['Edited photos', p.edited_folder_url, p.edited_expires_at]].filter(it => it[2]);
-  list.innerHTML = items.length ? items.map(it => softCopyRowHTML(it[0], it[1], it[2])).join('') : '<div class="stub-empty">No photos have been delivered yet.</div>';
+  if (list) {
+    list.innerHTML = photoDeliveries.length
+      ? photoDeliveries.map(photoRowHTML).join('')
+      : '<div class="stub-empty">No photos yet. When your photos are ready, they will appear here and on your dashboard.</div>';
+  }
+  const box = document.getElementById('dbPhotos');
+  if (!box) return;
+  const open = photoDeliveries.filter(photoIsOpen);
+  box.hidden = !open.length;
+  if (!open.length) { box.innerHTML = ''; return; }
+  const what = open.map(d => `${PHOTO_LABEL[d.kind] || 'Photos'} until ${photoDate(d.expires_at)}`).join(' · ');
+  box.innerHTML = `<span class="dbx-ic red" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg></span>
+    <div class="dbx-photos-text"><strong>Your photos are ready</strong><span>${escapeHtml(what)}. Save them before the link closes.</span></div>
+    <button type="button" class="btn btn-primary" data-goto-tab="tab-images">View photos</button>`;
 }
+
+async function refreshPhotos(){
+  const token = getSession();
+  if (!token) return;
+  const box = document.getElementById('dbPhotos');
+  if (box) box.hidden = true;                      // never show the previous login's banner
+  const { data, error } = await rpc('student_photo_deliveries', { p_token: token });
+  if (error) console.warn('photos:', error.message);
+  photoDeliveries = (!error && Array.isArray(data)) ? data : [];
+  renderPhotos();
+}
+
+document.getElementById('dbPhotos')?.addEventListener('click', (e) => {
+  const go = e.target.closest('[data-goto-tab]');
+  if (go) { showTab(go.dataset.gotoTab); window.scrollTo(0, 0); }
+});
+
+// Opening the link counts as the first download: record it (the link then stays open 7 days from now).
+document.getElementById('softCopyList')?.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-photo-kind]');
+  if (!a) return;
+  const d = photoDeliveries.find(x => x.kind === a.dataset.photoKind);
+  if (!d || d.first_opened_at) return;
+  d.first_opened_at = new Date().toISOString();
+  rpc('student_photo_opened', { p_token: getSession(), p_kind: d.kind }).then(({ data, error }) => {
+    if (!error && data) d.expires_at = data;
+    renderPhotos();
+  });
+});
 
 /* -------------------- PHONES: keep the box being typed in above the on-screen keyboard -------------------- */
 (function keepFieldAboveKeyboard(){
