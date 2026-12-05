@@ -43,37 +43,42 @@
   color-scheme:light;
 }
 :root[data-theme="dark"]{
-  --ink:#050505;
-  --parchment:#050505;
-  --parchment-dim:#0d0d0d;
-  --maroon-deep:#8e1a1a;
-  --gold:#ffffff;
-  --gold-light:#ffffff;
-  --text-dark:#ffffff;
-  --text-muted:rgba(255,255,255,0.72);
+  /* Dark mode palette (Dec 2026): bg #0D0D0F, secondary #151517, card/input #1E1E21,
+     borders #303034, brand red #B82025, hover red #D32F36, text #F5F5F5, secondary text #A3A3A3 */
+  --ink:#0D0D0F;
+  --ink-soft:#B82025;
+  --parchment:#0D0D0F;
+  --parchment-dim:#151517;
+  --maroon:#B82025;
+  --maroon-deep:#D32F36; /* hover for primary buttons */
+  --danger:#D32F36;
+  --gold:#F5F5F5;
+  --gold-light:#F5F5F5;
+  --text-dark:#F5F5F5;
+  --text-muted:#A3A3A3;
   --shadow-card:0 30px 60px -25px rgba(0,0,0,0.8);
 
-  --bg:#050505;
-  --surface:#0d0d0d;
-  --surface-2:#161616;
-  --fg:#ffffff;
-  --fg-muted:rgba(255,255,255,0.65);
-  --line:rgba(255,255,255,0.28);
-  --line-soft:rgba(255,255,255,0.1);
-  --chip-bg:#1f1f1f;
-  --chip-fg:#c4c4c4;
-  --off-bg:rgba(255,255,255,0.04);
-  --off-fg:rgba(255,255,255,0.28);
-  --off-line:rgba(255,255,255,0.1);
-  --banner-bg:#050505;
-  --banner-fg:#ffffff;
-  --banner-muted:rgba(255,255,255,0.7);
-  --banner-line:rgba(255,255,255,0.18);
+  --bg:#0D0D0F;
+  --surface:#151517;
+  --surface-2:#1E1E21;
+  --fg:#F5F5F5;
+  --fg-muted:#A3A3A3;
+  --line:#303034;
+  --line-soft:rgba(48,48,52,0.6);
+  --chip-bg:#1E1E21;
+  --chip-fg:#A3A3A3;
+  --off-bg:rgba(255,255,255,0.03);
+  --off-fg:rgba(163,163,163,0.45);
+  --off-line:#303034;
+  --banner-bg:#0D0D0F;
+  --banner-fg:#F5F5F5;
+  --banner-muted:#A3A3A3;
+  --banner-line:#303034;
   --reminder-bg:rgba(0,0,0,0.6);
-  --portrait-bg:#191919;
+  --portrait-bg:#1E1E21;
   --portrait-shadow:0 8px 24px rgba(0,0,0,.6);
-  --dot:#555555;
-  --glow:rgba(178,34,34,0.22);
+  --dot:#303034;
+  --glow:rgba(184,32,37,0.22);
   color-scheme:dark;
 }
 *{box-sizing:border-box;}
@@ -113,7 +118,7 @@ body{
 }
 
 .panel-left{
-  color:#B22222;
+  color:var(--maroon);
   padding:64px 56px;
   display:flex;
   flex-direction:column;
@@ -210,7 +215,7 @@ body{
   background:var(--off-fg);
   flex:none;
 }
-.ribbon-step.active .dot{background:#B22222;}
+.ribbon-step.active .dot{background:var(--maroon);}
 .ribbon-step.active{color:var(--fg);}
 .ribbon-step.done .dot{background:var(--success);}
 
@@ -882,14 +887,14 @@ a.btn{display:inline-block;text-decoration:none;text-align:center;}
 /* ---------- Pictorial booking: dashboard reminder + appointments ---------- */
 .db-reminder{
   margin-top:18px; padding:14px 16px; border-radius:10px;
-  background:var(--reminder-bg); border:1.5px solid #B22222;
+  background:var(--reminder-bg); border:1.5px solid var(--maroon);
   display:flex; align-items:center; gap:14px; flex-wrap:wrap;
 }
 .db-reminder-text{flex:1; min-width:180px; font-size:13.5px; line-height:1.5; color:var(--banner-fg);}
 .db-reminder-text strong{display:block; font-size:14.5px;}
 
-.notice-reminder{border-color:#B22222;}
-.appt-when{font-size:16px; font-weight:700; color:#B22222; margin-top:8px;}
+.notice-reminder{border-color:var(--maroon);}
+.appt-when{font-size:16px; font-weight:700; color:var(--maroon); margin-top:8px;}
 .appt-request{
   margin-top:12px; padding:10px 12px; border:1.5px dashed var(--line); border-radius:8px;
   font-size:12.5px; line-height:1.6; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
@@ -910,7 +915,7 @@ body.modal-open{overflow:hidden;}
   padding:26px 28px; box-shadow:0 30px 60px -20px rgba(0,0,0,0.6);
 }
 .sched-head{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:14px;}
-.sched-eyebrow{color:#B22222;}
+.sched-eyebrow{color:var(--maroon);}
 .sched-title{font-size:22px; margin:6px 0 4px; outline:none;}
 .sched-sub{font-size:13px; margin:0;}
 .sched-close{
@@ -929,7 +934,7 @@ body.modal-open{overflow:hidden;}
   width:32px; height:32px; border-radius:8px; border:1.5px solid var(--line);
   background:var(--surface); color:var(--fg); font-size:20px; line-height:1; cursor:pointer;
 }
-.sched-nav-btn:hover:not(:disabled){background:#B22222; border-color:#B22222; color:#ffffff;}
+.sched-nav-btn:hover:not(:disabled){background:var(--maroon); border-color:var(--maroon); color:#ffffff;}
 .sched-nav-btn:disabled{opacity:0.25; cursor:not-allowed;}
 .sched-weekdays, .sched-days{display:grid; grid-template-columns:repeat(7,1fr); gap:5px;}
 .sched-weekdays span{text-align:center; font-size:10.5px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:4px 0;}
@@ -938,15 +943,15 @@ body.modal-open{overflow:hidden;}
   font:700 13px var(--font-display); cursor:pointer; padding:0;
 }
 .sched-day.blank{border:none; background:transparent;}
-.sched-day.open:not(.selected):hover{border-color:#B22222; color:#B22222;}
+.sched-day.open:not(.selected):hover{border-color:var(--maroon); color:var(--maroon);}
 .sched-day.disabled{border-color:var(--off-line); color:var(--off-fg); background:var(--off-bg); cursor:not-allowed;}
 .sched-day.full{text-decoration:line-through;}
-.sched-day.selected{background:#B22222; border-color:#B22222; color:#ffffff;}
-.sched-day:focus-visible, .sched-time:focus-visible{outline:2px solid #B22222; outline-offset:2px;}
+.sched-day.selected{background:var(--maroon); border-color:var(--maroon); color:#ffffff;}
+.sched-day:focus-visible, .sched-time:focus-visible{outline:2px solid var(--maroon); outline-offset:2px;}
 .sched-legend{display:flex; flex-wrap:wrap; gap:12px; margin-top:12px; font-size:11px;}
 .sched-legend span{display:flex; align-items:center; gap:5px;}
 .sched-legend i{width:12px; height:12px; border-radius:3px; display:inline-block; border:1.5px solid var(--line);}
-.sched-legend .lg-sel{background:#B22222; border-color:#B22222;}
+.sched-legend .lg-sel{background:var(--maroon); border-color:var(--maroon);}
 .sched-legend .lg-off{background:var(--off-bg); border-color:var(--off-line);}
 
 .sched-times{display:flex; flex-direction:column; min-height:220px;}
@@ -957,9 +962,9 @@ body.modal-open{overflow:hidden;}
   padding:12px 14px; border-radius:9px; border:1.5px solid var(--line); background:var(--surface); color:var(--fg);
   font:600 13.5px var(--font-display); cursor:pointer; text-align:left;
 }
-.sched-time:hover:not(:disabled){border-color:#B22222;}
-.sched-time .sched-left{font-size:11.5px; font-weight:800; color:#B22222; white-space:nowrap;}
-.sched-time.selected{background:#B22222; border-color:#B22222; color:#ffffff;}
+.sched-time:hover:not(:disabled){border-color:var(--maroon);}
+.sched-time .sched-left{font-size:11.5px; font-weight:800; color:var(--maroon); white-space:nowrap;}
+.sched-time.selected{background:var(--maroon); border-color:var(--maroon); color:#ffffff;}
 .sched-time.selected .sched-left{color:#ffffff;}
 .sched-time:disabled{border-color:var(--off-line); color:var(--off-fg); background:var(--off-bg); cursor:not-allowed;}
 .sched-time:disabled .sched-left{color:var(--off-fg);}
@@ -1090,7 +1095,7 @@ body.modal-open{overflow:hidden;}
 
 /* ---------- Dashboard v2: 5% gray page, borderless white cards with soft shadows ---------- */
 :root{--dash-bg:#F2F2F2; --dash-card:#ffffff; --dash-shadow:0 1px 3px rgba(0,0,0,.08), 0 10px 28px -6px rgba(0,0,0,.18);}
-:root[data-theme="dark"]{--dash-bg:#0b0b0b; --dash-card:#171717; --dash-shadow:0 1px 3px rgba(0,0,0,.5), 0 10px 28px -6px rgba(0,0,0,.7);}
+:root[data-theme="dark"]{--dash-bg:#0D0D0F; --dash-card:#1E1E21; --dash-shadow:0 1px 3px rgba(0,0,0,.5), 0 10px 28px -6px rgba(0,0,0,.7);}
 .dash{background:var(--dash-bg);}
 .dash-sidebar{background:var(--dash-bg); border-right:none;}
 .tabs-toggle, .tabs-toggle:hover, .tabs-toggle:focus{background:var(--dash-card);}
@@ -1209,7 +1214,7 @@ body.reg-modal .step2-page > .theme-toggle{display:none}
 /* gradprostudios.com: spinner while the portal decides where to go (index.html adds html.route-loading) */
 html.route-loading{background:var(--bg)}
 html.route-loading body{visibility:hidden}
-html.route-loading::after{content:"";position:fixed;top:50%;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border:3px solid rgba(178,34,34,.2);border-top-color:#b22222;border-radius:50%;animation:spin .8s linear infinite}
+html.route-loading::after{content:"";position:fixed;top:50%;left:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border:3px solid rgba(178,34,34,.2);border-top-color:var(--maroon);border-radius:50%;animation:spin .8s linear infinite}
 
 /* "Add to calendar" menu (Google Calendar / .ics) */
 .cal-menu{position:fixed; z-index:1100; min-width:220px; padding:6px; display:flex; flex-direction:column;

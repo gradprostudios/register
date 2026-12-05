@@ -21,7 +21,7 @@
   function apply(theme){
     root.setAttribute('data-theme', theme);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme === 'dark' ? '#050505' : '#ffffff');
+    if (meta) meta.setAttribute('content', theme === 'dark' ? '#0D0D0F' : '#ffffff');
     logos.forEach(img => {
       const src = theme === 'dark' ? img.dataset.darkSrc : img.dataset.lightSrc;
       if (img.getAttribute('src') !== src) img.setAttribute('src', src);
