@@ -327,3 +327,18 @@ button, input, select, textarea{font-family:inherit;}
 .hmu-person .row-actions{gap:12px; margin-top:2px;}
 .hmu-person.is-off{color:var(--muted);}
 .chip-needs_rebook{background:repeating-linear-gradient(135deg, var(--tint) 0 5px, var(--tint-strong) 5px 10px); color:var(--red-text);}
+
+/* ---------- Packages ---------- */
+#pkgSettingsForm.disabled{opacity:.45; pointer-events:none;}
+#pkgSettingsForm .switch-row{margin-bottom:10px;}
+#pkgSettingsForm .block-add input{max-width:260px;}
+.section-head{align-items:center; margin:30px 0 12px;}
+.section-head .section-title{margin:0;}
+.chip-selected{background:var(--tint-strong); color:var(--red-text);}
+.chip-confirmed{background:var(--red-grad); color:var(--on-red);}
+.order-btns{display:flex; gap:6px;}
+.order-btn{width:30px; height:30px; font-size:15px;}
+.pkg-incl{margin:6px 0 0; padding-left:18px; color:var(--muted); font-size:12.5px; line-height:1.55;}
+.inline-switch{margin:0; font-weight:600; font-size:13px;}
+.pkg-counts{display:flex; flex-wrap:wrap; gap:8px;}
+.pkg-count{padding:3px 10px; border-radius:20px; background:var(--fill); font-size:12.5px;}

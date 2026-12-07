@@ -68,6 +68,7 @@
       <button class="nav-btn" data-page="slots">Slots</button>
       <button class="nav-btn" data-page="bookings">Bookings</button>
       <button class="nav-btn" data-page="hmu">Hair &amp; Makeup</button>
+      <button class="nav-btn" data-page="packages">Packages</button>
       <button class="nav-btn" data-page="requests">Student Activity <span class="nav-badge hidden" id="reqBadge"></span></button>
       <button class="nav-btn" data-page="unbooked">Unbooked Students</button>
       <button class="nav-btn" data-page="announcements">Announcements</button>
@@ -304,6 +305,73 @@
       </div>
       <div id="hmuListSummary" class="summary"></div>
       <div id="hmuList"></div>
+    </section>
+
+    <!-- ===== PACKAGES ===== -->
+    <section class="page" id="page-packages">
+      <div class="page-head">
+        <div><div class="eyebrow">Registration</div><h1 class="page-title">Packages</h1></div>
+      </div>
+      <p class="page-note">Package selection is off for every school until you turn it on here. When it is on, students see a <strong>Choose your package</strong> step after booking and a <strong>My Package</strong> card on their dashboard. There is no payment here: prices are shown to students for reference only. Times are Philippine time (Asia/Manila).</p>
+
+      <div class="card">
+        <div id="pkgAlert"></div>
+        <div class="field">
+          <label for="pkgSchool">School</label>
+          <select id="pkgSchool"></select>
+        </div>
+
+        <form id="pkgSettingsForm" class="disabled">
+          <label class="switch-row"><input type="checkbox" id="pkgEnabled"> <span>Package selection on (students can choose a package)</span></label>
+          <label class="switch-row"><input type="checkbox" id="pkgAllowChange"> <span>Students can change their package (until the studio confirms it)</span></label>
+
+          <div class="field">
+            <label for="pkgCutoff">Cutoff (optional, Philippine time)</label>
+            <div class="block-add">
+              <input type="datetime-local" id="pkgCutoff" aria-describedby="pkgCutoffHint">
+              <button type="button" class="btn btn-ghost btn-inline btn-sm" id="pkgCutoffClear">Clear</button>
+            </div>
+            <p class="hint" id="pkgCutoffHint">After this date and time students can still see the packages but can't choose or change. Leave empty for no cutoff.</p>
+          </div>
+
+          <div class="field">
+            <label for="pkgNotice">Notice shown to students</label>
+            <textarea id="pkgNotice" rows="2" maxlength="500" placeholder="No payment needed now — payment on pictorial day."></textarea>
+          </div>
+
+          <div class="actions">
+            <button type="submit" class="btn btn-primary btn-inline" id="pkgSaveBtn">Save settings</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="page-head section-head">
+        <h2 class="section-title">Package menu <span class="muted" id="pkgMenuSchool"></span></h2>
+        <button type="button" class="btn btn-primary btn-inline" id="pkgAddBtn" disabled>Add package</button>
+      </div>
+      <div id="pkgMenuAlert"></div>
+      <div class="table-wrap"><table class="table" id="pkgMenuTable"></table></div>
+
+      <div class="page-head section-head">
+        <h2 class="section-title">Student picks</h2>
+        <button type="button" class="btn btn-ghost btn-inline" id="pkgCsvBtn">Download CSV</button>
+      </div>
+      <div class="filters">
+        <div class="field"><label for="pkgPickSchool">School</label><select id="pkgPickSchool"></select></div>
+        <div class="field"><label for="pkgPickStatus">Status</label>
+          <select id="pkgPickStatus">
+            <option value="">All</option>
+            <option value="selected">Selected</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div class="field"><label for="pkgPickSearch">Search</label><input type="search" id="pkgPickSearch" placeholder="Name or username"></div>
+        <button type="button" class="btn btn-primary btn-inline" id="pkgPickLoadBtn">Refresh</button>
+      </div>
+      <div id="pkgPicksAlert"></div>
+      <div id="pkgPicksSummary" class="summary"></div>
+      <div class="table-wrap"><table class="table" id="pkgPicksTable"></table></div>
     </section>
 
     <!-- ===== REQUESTS ===== -->

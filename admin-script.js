@@ -36,6 +36,7 @@ const ERROR_TEXT = {
   set_hours_and_staff_first: 'Set the HMU hours and staff count before setting a daily maximum.',
   invalid_max: 'Max students per day must be 1 or more (leave it empty for no limit).',
   invalid_count: 'HMU staff must be 0 or more.',
+  pick_not_found: 'That student’s pick no longer exists. The list has been refreshed.',
 };
 function errText(error, fallback){
   const m = (error && error.message) || '';
@@ -72,7 +73,7 @@ function fmtClock(t){
   return `${(h % 12) || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const STATUS_LABEL = { booked: 'Booked', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', needs_rebook: 'Needs rebook' };
+const STATUS_LABEL = { booked: 'Booked', completed: 'Completed', no_show: 'No-show', cancelled: 'Cancelled', selected: 'Selected', confirmed: 'Confirmed', pending: 'Pending', approved: 'Approved', rejected: 'Rejected', needs_rebook: 'Needs rebook' };
 function chip(status){ return `<span class="chip chip-${escapeHtml(status)}">${escapeHtml(STATUS_LABEL[status] || status)}</span>`; }
 // '1 slot', '12 slots'
 function plural(n, word){ n = n || 0; return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`; }
@@ -244,6 +245,8 @@ function fillSchoolSelects(){
   keep('ubSchool', '<option value="">Select a school…</option>' + opts(SCHOOLS));
   keep('hmuSchool', '<option value="">Select a school…</option>' + opts(SCHOOLS));
   keep('hmuListSchool', '<option value="">All schools</option>' + opts(hmuRows.map(r => r.school)));
+  keep('pkgSchool', '<option value="">Select a school…</option>' + opts(SCHOOLS));
+  keep('pkgPickSchool', '<option value="">All schools</option>' + opts(SCHOOLS));
   keep('annSchool', '<option value="">All schools</option>' + opts(SCHOOLS));
   keep('annFilter', '<option value="*">All announcements</option><option value="">General (all schools) only</option>' + opts(SCHOOLS));
 }
@@ -1508,6 +1511,389 @@ PAGE_LOADERS.hmu = async () => {
   fillSchoolSelects();
   fillHmuForm();
   loadHmuList();
+};
+
+/* ================================================================
+   PACKAGES (package selection, no payment)
+   Staff edit package_settings and school_packages directly (RLS: is_staff()); student picks
+   come from staff_list_package_picks and change through staff_set_package_pick_status.
+   ================================================================ */
+const PKG_NOTICE_DEFAULT = 'No payment needed now — payment on pictorial day.';
+let pkgSettingsRows = [];   // package_settings
+let pkgRows = [];           // school_packages (every school; the menu shows the selected one)
+let pkgPickRows = [];       // staff_list_package_picks for the picks filter
+
+function pkgSettingsFor(school){ return pkgSettingsRows.find(r => sameSchool(r.school, school)); }
+// Keep the spelling already stored for the school (settings row, else a package row, else the picker's).
+function pkgSchoolName(school){
+  const stored = pkgSettingsFor(school) || pkgRows.find(r => sameSchool(r.school, school));
+  return stored ? stored.school : (school || '').trim();
+}
+function pkgMenuFor(school){
+  return pkgRows.filter(r => sameSchool(r.school, school))
+    .sort((a, b) => (a.sort_order - b.sort_order) || a.name.localeCompare(b.name));
+}
+// '₱1,500' (reference only); '—' when there is no price.
+function peso(v){
+  if (v === null || v === undefined || v === '') return '—';
+  return '₱' + Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 });
+}
+// timestamptz ↔ <input type="datetime-local"> in Manila time (no DST, so +08:00 is exact).
+function toManilaInput(iso){
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('sv-SE', { timeZone: MANILA_TZ, hour12: false }).replace(' ', 'T').slice(0, 16);
+}
+function fromManilaInput(v){ return v ? new Date(`${v}:00+08:00`).toISOString() : null; }
+function pkgErr(alertId, error, fallback){
+  if (error && error.code === '23505') { alertBox(alertId, 'This school already has a package with that name. Use a different name.', 'error'); return; }
+  showErr(alertId, error, fallback);
+}
+
+async function loadPkgData(){
+  const [settings, packages] = await Promise.all([
+    sb.from('package_settings').select('*').order('school'),
+    sb.from('school_packages').select('*').order('sort_order'),
+  ]);
+  const error = settings.error || packages.error;
+  if (error) { showErr('pkgAlert', error, 'Could not load package settings.'); return false; }
+  pkgSettingsRows = settings.data || [];
+  pkgRows = packages.data || [];
+  return true;
+}
+
+/* ---- settings card ---- */
+function fillPkgSettings(){
+  const school = $('pkgSchool').value;
+  $('pkgSettingsForm').classList.toggle('disabled', !school);
+  const row = pkgSettingsFor(school);
+  $('pkgEnabled').checked = !!(row && row.is_enabled);
+  $('pkgAllowChange').checked = row ? !!row.allow_change : true; // the table's default
+  $('pkgCutoff').value = toManilaInput(row && row.cutoff_at);
+  $('pkgNotice').value = row ? (row.notice_text || '') : PKG_NOTICE_DEFAULT;
+  $('pkgSaveBtn').disabled = !school;
+  $('pkgAddBtn').disabled = !school;
+  $('pkgMenuSchool').textContent = school ? `· ${pkgSchoolName(school)}` : '';
+  renderPkgMenu();
+}
+
+$('pkgSchool').addEventListener('change', () => {
+  clearAlert('pkgAlert'); clearAlert('pkgMenuAlert');
+  fillPkgSettings();
+  // The picks list follows the school picked above (staff can still switch it to All schools).
+  if ($('pkgSchool').value) { $('pkgPickSchool').value = $('pkgSchool').value; loadPkgPicks(); }
+});
+$('pkgCutoffClear').addEventListener('click', () => { $('pkgCutoff').value = ''; });
+
+$('pkgSettingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  clearAlert('pkgAlert');
+  const school = $('pkgSchool').value;
+  if (!school) { alertBox('pkgAlert', 'Pick a school first.', 'error'); return; }
+  const cutoff = $('pkgCutoff').value;
+  if (cutoff && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(cutoff)) { alertBox('pkgAlert', 'Enter the cutoff as a full date and time, or press Clear.', 'error'); return; }
+  const name = pkgSchoolName(school);
+  const notice = $('pkgNotice').value.trim();
+  const row = {
+    school: name,
+    is_enabled: $('pkgEnabled').checked,
+    allow_change: $('pkgAllowChange').checked,
+    cutoff_at: fromManilaInput(cutoff),
+    notice_text: notice || null,
+    updated_at: new Date().toISOString(),
+  };
+  const btn = $('pkgSaveBtn');
+  setBusy(btn, true, 'Saving…');
+  const { error } = await sb.from('package_settings').upsert(row, { onConflict: 'school' });
+  setBusy(btn, false);
+  if (error) { showErr('pkgAlert', error, 'Could not save package settings.'); return; }
+  await loadPkgData();
+  fillPkgSettings();
+  const active = pkgMenuFor(school).filter(p => p.is_active).length;
+  const notes = [];
+  if (!row.is_enabled) notes.push('Package selection is <strong>off</strong>, so students don’t see it.');
+  else if (!active) notes.push('Package selection is on, but this school has <strong>no active packages</strong> yet. Add one below so students have something to choose.');
+  if (row.cutoff_at && new Date(row.cutoff_at) <= new Date()) notes.push('The cutoff is already past, so students can’t choose or change.');
+  alertBox('pkgAlert', `Package settings saved for <strong>${escapeHtml(name)}</strong>.` + (notes.length ? ' ' + notes.join(' ') : ''),
+    row.is_enabled && active && !(row.cutoff_at && new Date(row.cutoff_at) <= new Date()) ? 'success' : 'warn');
+});
+
+/* ---- package menu ---- */
+function inclusionLines(text){
+  return String(text || '').split(/\r?\n/).map(l => l.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean);
+}
+
+function renderPkgMenu(){
+  const school = $('pkgSchool').value;
+  const table = $('pkgMenuTable');
+  if (!school) { table.innerHTML = '<tbody><tr><td class="empty">Select a school to see its packages.</td></tr></tbody>'; return; }
+  const list = pkgMenuFor(school);
+  if (!list.length) { table.innerHTML = '<tbody><tr><td class="empty">No packages for this school yet. Press <strong>Add package</strong>.</td></tr></tbody>'; return; }
+  table.innerHTML = `
+    <thead><tr><th>Order</th><th>Package</th><th>Price (reference)</th><th>Active</th><th>Actions</th></tr></thead>
+    <tbody>${list.map((p, i) => {
+      const lines = inclusionLines(p.inclusions);
+      return `
+      <tr class="${p.is_active ? '' : 'row-closed'}">
+        <td data-label="Order"><div class="order-btns">
+          <button type="button" class="strip-nav order-btn" data-pkg-move="up" data-id="${p.id}" ${i === 0 ? 'disabled' : ''} aria-label="Move ${escapeHtml(p.name)} up">&#8593;</button>
+          <button type="button" class="strip-nav order-btn" data-pkg-move="down" data-id="${p.id}" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move ${escapeHtml(p.name)} down">&#8595;</button>
+        </div></td>
+        <td data-label="Package"><strong>${escapeHtml(p.name)}</strong>${lines.length ? `<ul class="pkg-incl">${lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : '<div class="muted">No inclusions listed.</div>'}</td>
+        <td data-label="Price (reference)">${escapeHtml(peso(p.display_price))}</td>
+        <td data-label="Active"><label class="switch-row inline-switch"><input type="checkbox" data-pkg-active="${p.id}" ${p.is_active ? 'checked' : ''}> <span>${p.is_active ? 'Active' : 'Hidden'}</span></label></td>
+        <td data-label="Actions"><div class="row-actions">
+          <button type="button" class="btn-link" data-pkg-edit="${p.id}">Edit</button>
+          <button type="button" class="btn-link danger" data-pkg-delete="${p.id}">Delete</button>
+        </div></td>
+      </tr>`;
+    }).join('')}</tbody>`;
+}
+
+function pkgFormHtml(p){
+  p = p || { name: '', inclusions: '', display_price: null, is_active: true };
+  return `
+    <div class="field"><label for="pkgFormName">Name</label><input type="text" id="pkgFormName" maxlength="120" value="${escapeHtml(p.name)}" placeholder="e.g. Package A"></div>
+    <div class="field"><label for="pkgFormIncl">Inclusions (one per line)</label><textarea id="pkgFormIncl" rows="5" maxlength="2000" placeholder="1 graduation photo (8R)&#10;2 wallet size&#10;Soft copy">${escapeHtml(p.inclusions || '')}</textarea></div>
+    <div class="field"><label for="pkgFormPrice">Display price in ₱ (optional, reference only)</label><input type="number" id="pkgFormPrice" min="0" step="0.01" inputmode="decimal" value="${p.display_price ?? ''}" placeholder="e.g. 1500"></div>
+    <label class="switch-row"><input type="checkbox" id="pkgFormActive" ${p.is_active ? 'checked' : ''}> <span>Active (students can see and choose it)</span></label>`;
+}
+function readPkgForm(){
+  const name = $('pkgFormName').value.trim();
+  const priceRaw = $('pkgFormPrice').value.trim();
+  const price = priceRaw === '' ? null : Number(priceRaw);
+  let error = null;
+  if (!name) error = 'Enter the package name.';
+  else if (price !== null && !(Number.isFinite(price) && price >= 0)) error = 'The price must be 0 or more, or empty.';
+  return { error, row: { name, inclusions: $('pkgFormIncl').value.trim() || null, display_price: price, is_active: $('pkgFormActive').checked } };
+}
+
+$('pkgAddBtn').addEventListener('click', () => {
+  const school = $('pkgSchool').value;
+  if (!school) return;
+  clearAlert('pkgMenuAlert');
+  const list = pkgMenuFor(school);
+  openDialog({
+    title: `Add a package · ${pkgSchoolName(school)}`,
+    body: pkgFormHtml(),
+    okText: 'Add package',
+    onOk: async () => {
+      const { error, row } = readPkgForm();
+      if (error) { alertBox('dialogAlert', escapeHtml(error), 'error'); return false; }
+      const next = list.length ? Math.max(...list.map(p => p.sort_order)) + 1 : 0;
+      const { error: dbError } = await sb.from('school_packages').insert({ ...row, school: pkgSchoolName(school), sort_order: Math.min(next, 32767) });
+      if (dbError) { pkgErr('dialogAlert', dbError, 'Could not add the package.'); return false; }
+      await loadPkgData();
+      renderPkgMenu();
+      alertBox('pkgMenuAlert', `Added <strong>${escapeHtml(row.name)}</strong>.` + (row.is_active ? '' : ' It is hidden from students until you mark it active.'), 'success');
+      return true;
+    },
+  });
+  $('pkgFormName').focus();
+});
+
+// Swap with the neighbour; the whole menu is renumbered 0..n so equal sort_order values can't stick.
+async function movePkg(id, dir){
+  const list = pkgMenuFor($('pkgSchool').value);
+  const i = list.findIndex(p => p.id === id);
+  const j = dir === 'up' ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  const changed = list.map((p, n) => ({ p, n })).filter(({ p, n }) => p.sort_order !== n);
+  const results = await Promise.all(changed.map(({ p, n }) => sb.from('school_packages').update({ sort_order: n, updated_at: new Date().toISOString() }).eq('id', p.id)));
+  const failed = results.find(r => r.error);
+  if (failed) showErr('pkgMenuAlert', failed.error, 'Could not change the order.');
+  await loadPkgData();
+  renderPkgMenu();
+}
+
+async function setPkgActive(p, active){
+  const { error } = await sb.from('school_packages').update({ is_active: active, updated_at: new Date().toISOString() }).eq('id', p.id);
+  if (error) { showErr('pkgMenuAlert', error, 'Could not update the package.'); return false; }
+  await loadPkgData();
+  renderPkgMenu();
+  alertBox('pkgMenuAlert', `<strong>${escapeHtml(p.name)}</strong> is now ${active ? '<strong>active</strong>: students can choose it' : '<strong>hidden</strong>: students can’t choose it anymore. Students who already picked it keep their pick'}.`, 'success');
+  return true;
+}
+
+$('pkgMenuTable').addEventListener('click', async (e) => {
+  const move = e.target.closest('[data-pkg-move]');
+  const edit = e.target.closest('[data-pkg-edit]');
+  const del = e.target.closest('[data-pkg-delete]');
+  if (!move && !edit && !del) return;
+  clearAlert('pkgMenuAlert');
+
+  if (move) {
+    const btns = [...$('pkgMenuTable').querySelectorAll('[data-pkg-move]')];
+    btns.forEach(b => { b.disabled = true; });
+    await movePkg(move.dataset.id, move.dataset.pkgMove);
+    return;
+  }
+
+  const p = pkgRows.find(r => r.id === (edit ? edit.dataset.pkgEdit : del.dataset.pkgDelete));
+  if (!p) return;
+
+  if (edit) {
+    openDialog({
+      title: 'Edit package',
+      body: pkgFormHtml(p) + '<p class="hint">Students who already picked this package keep the name and price they saw when they picked it.</p>',
+      okText: 'Save package',
+      onOk: async () => {
+        const { error, row } = readPkgForm();
+        if (error) { alertBox('dialogAlert', escapeHtml(error), 'error'); return false; }
+        const { error: dbError } = await sb.from('school_packages').update({ ...row, updated_at: new Date().toISOString() }).eq('id', p.id);
+        if (dbError) { pkgErr('dialogAlert', dbError, 'Could not save the package.'); return false; }
+        await loadPkgData();
+        renderPkgMenu();
+        alertBox('pkgMenuAlert', `Saved <strong>${escapeHtml(row.name)}</strong>.`, 'success');
+        return true;
+      },
+    });
+    return;
+  }
+
+  // Delete: the DB refuses (foreign key) once any student picked the package; offer Deactivate then.
+  openDialog({
+    title: 'Delete this package?',
+    body: `<p><strong>${escapeHtml(p.name)}</strong> · ${escapeHtml(peso(p.display_price))}</p><p class="muted">This removes it for good. If any student already picked it, it can’t be deleted; hide it with <strong>Deactivate</strong> instead.</p>`,
+    okText: 'Delete package', danger: true,
+    onOk: async () => {
+      const { error } = await sb.from('school_packages').delete().eq('id', p.id);
+      if (error && error.code === '23503') {
+        // Opened after this dialog closes (the OK handler closes it when this returns).
+        setTimeout(() => openDialog({
+          title: 'Students already picked this package',
+          body: `<p><strong>${escapeHtml(p.name)}</strong> can’t be deleted because students already picked it.</p><p class="muted">${p.is_active ? 'Deactivate it instead: students can’t choose it anymore, and the students who picked it keep their pick.' : 'It is already hidden from students, so there is nothing else to do.'}</p>`,
+          okText: p.is_active ? 'Deactivate' : 'OK',
+          onOk: p.is_active ? () => setPkgActive(p, false) : null,
+        }), 0);
+        return true;
+      }
+      if (error) { showErr('dialogAlert', error, 'Could not delete the package.'); return false; }
+      await loadPkgData();
+      renderPkgMenu();
+      alertBox('pkgMenuAlert', `Deleted <strong>${escapeHtml(p.name)}</strong>.`, 'success');
+      return true;
+    },
+  });
+});
+
+$('pkgMenuTable').addEventListener('change', async (e) => {
+  const cb = e.target.closest('[data-pkg-active]');
+  if (!cb) return;
+  clearAlert('pkgMenuAlert');
+  const p = pkgRows.find(r => r.id === cb.dataset.pkgActive);
+  cb.disabled = true;
+  if (!p || !(await setPkgActive(p, cb.checked))) { cb.checked = !cb.checked; cb.disabled = false; }
+});
+
+/* ---- student picks ---- */
+async function loadPkgPicks(){
+  const seq = nextSeq('pkgPicks');
+  clearAlert('pkgPicksAlert');
+  $('pkgPicksTable').innerHTML = '<tbody><tr><td class="empty">Loading…</td></tr></tbody>';
+  $('pkgPicksSummary').innerHTML = '';
+  $('pkgPickLoadBtn').disabled = true;
+  const args = { p_school: $('pkgPickSchool').value || null, p_status: $('pkgPickStatus').value || null };
+  const { data, error } = await fetchAll(() => sb.rpc('staff_list_package_picks', args));
+  if (seq !== loadSeq.pkgPicks) return; // a newer load is running; it re-enables the button
+  $('pkgPickLoadBtn').disabled = false;
+  if (error) { showErr('pkgPicksAlert', error, 'Could not load student picks.'); $('pkgPicksTable').innerHTML = ''; return; }
+  pkgPickRows = data || [];
+  renderPkgPicks();
+}
+
+function filteredPkgPicks(){
+  const q = $('pkgPickSearch').value.trim().toLowerCase();
+  if (!q) return pkgPickRows;
+  return pkgPickRows.filter(r => (r.full_name || '').toLowerCase().includes(q) || (r.username || '').toLowerCase().includes(q));
+}
+
+function renderPkgPicks(){
+  const rows = filteredPkgPicks();
+  const byPkg = new Map();
+  const byStatus = {};
+  rows.forEach(r => {
+    byStatus[r.status] = (byStatus[r.status] || 0) + 1;
+    if (r.status !== 'cancelled') byPkg.set(r.package_name, (byPkg.get(r.package_name) || 0) + 1);
+  });
+  $('pkgPicksSummary').innerHTML = rows.length
+    ? `<span><strong>${rows.length}</strong> pick${rows.length === 1 ? '' : 's'}</span>`
+      + Object.keys(byStatus).map(k => `<span>${chip(k)} ${byStatus[k]}</span>`).join('')
+      + (byPkg.size ? `<span class="pkg-counts">${[...byPkg.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `<span class="pkg-count"><strong>${escapeHtml(n)}</strong> ${c}</span>`).join('')}</span>` : '')
+    : '';
+  if (!rows.length) {
+    $('pkgPicksTable').innerHTML = `<tbody><tr><td class="empty">${pkgPickRows.length ? 'No picks match this search.' : 'No students have picked a package with these filters yet.'}</td></tr></tbody>`;
+    return;
+  }
+  const showSchool = !$('pkgPickSchool').value;
+  $('pkgPicksTable').innerHTML = `
+    <thead><tr><th>Name</th><th>Username</th>${showSchool ? '<th>School</th>' : ''}<th>Package</th><th>Price</th><th>Status</th><th>Selected at</th><th>Actions</th></tr></thead>
+    <tbody>${rows.map(r => `
+      <tr>
+        <td data-label="Name"><strong>${escapeHtml(r.full_name || '—')}</strong></td>
+        <td data-label="Username">${escapeHtml(r.username)}</td>
+        ${showSchool ? `<td data-label="School">${escapeHtml(r.school)}</td>` : ''}
+        <td data-label="Package">${escapeHtml(r.package_name)}</td>
+        <td data-label="Price">${escapeHtml(peso(r.display_price))}</td>
+        <td data-label="Status">${chip(r.status)}${r.status === 'confirmed' && r.confirmed_at ? `<div class="muted">${escapeHtml(fmtWhen(r.confirmed_at))}</div>` : ''}</td>
+        <td data-label="Selected at">${escapeHtml(fmtWhen(r.selected_at))}</td>
+        <td data-label="Actions"><div class="row-actions">
+          ${r.status === 'selected' ? `<button type="button" class="btn-link" data-pick-status="confirmed" data-id="${r.id}">Confirm</button>` : ''}
+          ${r.status !== 'selected' ? `<button type="button" class="btn-link" data-pick-status="selected" data-id="${r.id}">Reopen</button>` : ''}
+          ${r.status !== 'cancelled' ? `<button type="button" class="btn-link danger" data-pick-status="cancelled" data-id="${r.id}">Cancel</button>` : ''}
+        </div></td>
+      </tr>`).join('')}
+    </tbody>`;
+}
+
+const PICK_CONFIRM = {
+  confirmed: { title: 'Confirm this package?', text: 'The student sees “Confirmed by studio” and can no longer change their package online.', ok: 'Confirm package', done: 'confirmed' },
+  selected: { title: 'Reopen this pick?', text: 'The pick goes back to “Selected”. If the school allows changes and selection is still open, the student can change it again.', ok: 'Reopen', done: 'reopened' },
+  cancelled: { title: 'Cancel this pick?', text: 'The student’s pick is removed from their dashboard. If selection is still open, they can choose a package again.', ok: 'Cancel pick', danger: true, done: 'cancelled' },
+};
+
+$('pkgPicksTable').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pick-status]');
+  if (!btn) return;
+  clearAlert('pkgPicksAlert');
+  const r = pkgPickRows.find(x => x.id === btn.dataset.id);
+  const status = btn.dataset.pickStatus;
+  const cfg = PICK_CONFIRM[status];
+  if (!r || !cfg) return;
+  openDialog({
+    title: cfg.title,
+    body: `<p><strong>${escapeHtml(r.full_name || r.username)}</strong> · ${escapeHtml(r.package_name)} (${escapeHtml(peso(r.display_price))})</p><p class="muted">${cfg.text}</p>`,
+    okText: cfg.ok, danger: cfg.danger,
+    onOk: async () => {
+      const { error } = await sb.rpc('staff_set_package_pick_status', { p_id: r.id, p_status: status });
+      if (error) { showErr('dialogAlert', error); if (error.message === 'pick_not_found') loadPkgPicks(); return false; }
+      await loadPkgPicks();
+      alertBox('pkgPicksAlert', `${escapeHtml(r.full_name || r.username)}’s package was <strong>${cfg.done}</strong>.`, 'success');
+      return true;
+    },
+  });
+});
+
+$('pkgPickLoadBtn').addEventListener('click', loadPkgPicks);
+$('pkgPickSchool').addEventListener('change', loadPkgPicks);
+$('pkgPickStatus').addEventListener('change', loadPkgPicks);
+$('pkgPickSearch').addEventListener('input', renderPkgPicks);
+
+$('pkgCsvBtn').addEventListener('click', () => {
+  const rows = filteredPkgPicks();
+  if (!rows.length) { alertBox('pkgPicksAlert', 'Nothing to download. Load some picks first.', 'error'); return; }
+  const name = ($('pkgPickSchool').value || 'all-schools').replace(/[^\w.-]+/g, '_');
+  downloadCsv(`package-picks-${name}-${todayManila()}.csv`,
+    ['Full Name', 'Username', 'School', 'Package', 'Price (reference)', 'Status', 'Selected at (Manila)', 'Confirmed at (Manila)'],
+    rows.map(r => [r.full_name, r.username, r.school, r.package_name, r.display_price ?? '', STATUS_LABEL[r.status] || r.status,
+      r.selected_at ? fmtWhen(r.selected_at) : '', r.confirmed_at ? fmtWhen(r.confirmed_at) : '']));
+});
+
+PAGE_LOADERS.packages = async () => {
+  clearAlert('pkgMenuAlert');
+  if (!(await loadPkgData())) return;
+  fillPkgSettings();
+  loadPkgPicks();
 };
 
 /* ================================================================

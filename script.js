@@ -170,6 +170,7 @@ function getSession(){ return sessionStorage.getItem(SESSION_KEY); }
 function clearSession(){
   sessionStorage.removeItem(SESSION_KEY);
   sessionStorage.removeItem(SCHED_PROMPTED_KEY);
+  sessionStorage.removeItem('gps_pkg_prompted');
 }
 function firstRow(data){ return Array.isArray(data) ? data[0] : data; }
 
@@ -233,9 +234,11 @@ function expireSession(message){
   // Main website: an expired session goes back to the home page, where Student Login opens the modal.
   if (ON_MAIN_SITE) { window.location.assign('/'); return; }
   closeSchedule();
+  if (document.getElementById('pkgModal')) document.getElementById('pkgModal').classList.add('hidden');
   currentUser = null;
   currentProfile = null;
   bookingState = null;
+  pkgState = null;
   showView('login');
   if (message) alertBox('loginAlert', message, 'error');
   else clearAlert('loginAlert');
@@ -1568,11 +1571,14 @@ async function loadDashboard(profile){
   cpReset();
   clearAlert('cpAlert');
 
-  await refreshBooking();
+  await Promise.all([refreshBooking(), refreshPackage()]);
   // Auto-open the schedule picker once per login session (Skip counts as that once).
+  // The package step (when the school has it on) follows the booking step.
   if (needsBooking() && !sessionStorage.getItem(SCHED_PROMPTED_KEY)) {
     sessionStorage.setItem(SCHED_PROMPTED_KEY, '1');
     openSchedule('book');
+  } else {
+    maybeOpenPackageStep();
   }
 }
 
@@ -2258,6 +2264,7 @@ async function openSchedule(mode){
   document.querySelector('.sched-card').classList.remove('is-done');
   document.getElementById('schedDone').classList.add('hidden');
   document.getElementById('schedSteps').classList.toggle('hidden', mode !== 'book');
+  document.getElementById('schedStepPkg').classList.toggle('hidden', !(mode === 'book' && pkgStepPending()));
   schedDay = null;
   schedSlotId = null;
   const copy = SCHED_COPY[mode];
@@ -2428,6 +2435,7 @@ function skipSchedule(){
   if (schedBusy) return;
   if (schedMode === 'book') sessionStorage.setItem(SCHED_PROMPTED_KEY, '1');
   closeSchedule();
+  if (schedMode === 'book') maybeOpenPackageStep();
 }
 document.getElementById('schedSkip').addEventListener('click', skipSchedule);
 document.getElementById('schedClose').addEventListener('click', skipSchedule);
@@ -2511,8 +2519,278 @@ document.getElementById('schedDoneClose').addEventListener('click', () => {
   showTab('tab-appointments');
   const b = bookingState && bookingState.booking;
   if (b) alertBox('apptAlert', `Your pictorial ${lastBookedMode === 'book' ? 'is booked for' : 'is now moved to'} <strong>${escapeHtml(fmtManilaDate(b.slot_start))}, ${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))}</strong>.`, 'success');
+  if (lastBookedMode === 'book') maybeOpenPackageStep();
 });
 document.getElementById('schedDoneCal').addEventListener('click', (e) => openCalMenu(e.currentTarget));
+
+/* -------------------- PACKAGE SELECTION (no payment; prices are for reference only) -------------------- */
+// student_package_state / student_select_package use the same session token as book_slot.
+// The step shows after the booking step while the school has package selection on, until the
+// student picks or presses Skip (remembered on this device), so closing the browser brings it back.
+let pkgState = null;
+let pkgLoadError = false;
+let pkgPickId = null;
+let pkgMode = 'step';        // 'step' (registration), 'pick' (dashboard, no pick yet), 'change'
+let pkgBusy = false;
+const PKG_NOTICE_DEFAULT = 'No payment needed now — payment on pictorial day.';
+const PKG_SKIP_KEY = 'gps_pkg_skipped';       // localStorage, per username: Skip was pressed
+const PKG_PROMPTED_KEY = 'gps_pkg_prompted';  // sessionStorage: the step already opened this visit
+
+const PKG_ERROR_TEXT = {
+  packages_not_enabled: 'Package selection isn’t open for your school.',
+  package_cutoff_passed: 'Package selection is already closed.',
+  invalid_package: 'That package is no longer available. Please refresh and pick again.',
+  package_change_not_allowed: 'You already chose a package, and changes aren’t allowed.',
+  package_already_confirmed: 'Your package is already confirmed by the studio. Please contact us to change it.',
+};
+function pkgErrText(error){
+  const m = (error && error.message) || '';
+  return PKG_ERROR_TEXT[m] || ERROR_TEXT[m] || 'Something went wrong. Please try again.';
+}
+// The frame each package comes with, matched by its name: the same frame photos as the
+// "Frame styles" wall on gradprostudios.com (files in /portal/frames). Basic has no frame.
+const PACKAGE_FRAMES = [
+  [/ruby/i, 'frame-04', 'Ruby floating frame (14 × 24 in)'],
+  [/ultimate/i, 'frame-03', 'Ultimate floating frame (12 × 13 in)'],
+  [/11\s*[x×]\s*14/i, 'frame-01', '11 × 14 floating frame'],
+  [/platinum/i, 'frame-02', 'Platinum floating frame with name and school logo (8R)'],
+  [/\bframed?\b/i, 'frame-05', '8R floating frame'],
+];
+function packageFrame(name){
+  const hit = PACKAGE_FRAMES.find(([re]) => re.test(String(name || '')));
+  return hit ? { src: `/portal/frames/${hit[1]}.webp`, alt: hit[2] } : null;
+}
+function packageArtHtml(name, cls){
+  const f = packageFrame(name);
+  return f
+    ? `<span class="${cls}"><img src="${f.src}" alt="${escapeHtml(f.alt)}" loading="lazy" decoding="async" draggable="false"></span>`
+    : `<span class="${cls} no-frame"><span>Prints only</span></span>`;
+}
+
+// '₱1,500'
+function fmtPeso(v){
+  if (v === null || v === undefined || v === '') return '';
+  return '₱' + Number(v).toLocaleString('en-PH', { maximumFractionDigits: 2 });
+}
+// Inclusions are typed one per line; a leading -, • or * is dropped.
+function inclusionList(text){
+  const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean);
+  return lines.length ? `<ul class="pkg-incl">${lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : '';
+}
+function pkgNoticeText(){ return (pkgState && pkgState.notice_text && pkgState.notice_text.trim()) || PKG_NOTICE_DEFAULT; }
+function pkgNoticeHtml(){ return `<span class="pkg-notice-ic" aria-hidden="true">&#9432;</span> ${escapeHtml(pkgNoticeText())}`; }
+function pkgUser(){ return (currentUser && currentUser.username) || ''; }
+function pkgSkipped(){
+  try { return localStorage.getItem(`${PKG_SKIP_KEY}:${pkgUser().toLowerCase()}`) === '1'; } catch (e) { return false; }
+}
+function rememberPkgSkip(){
+  try { localStorage.setItem(`${PKG_SKIP_KEY}:${pkgUser().toLowerCase()}`, '1'); } catch (e) {}
+}
+function pkgPackages(){ return (pkgState && pkgState.packages) || []; }
+// Change only while the school allows it, selection is open and the studio hasn't confirmed.
+function pkgCanChange(){
+  const st = pkgState;
+  return !!(st && st.enabled && st.pick && st.pick.status === 'selected' && st.allow_change && !st.is_closed);
+}
+// The registration step is still waiting for this student.
+function pkgStepPending(){
+  const st = pkgState;
+  return !!(st && st.enabled && !st.pick && !st.is_closed && pkgPackages().length && !pkgSkipped());
+}
+
+async function refreshPackage(){
+  const token = getSession();
+  if (!token) return;
+  const { data, error } = await rpc('student_package_state', { p_token: token });
+  if (error) {
+    if (error.handled) return;
+    // A database without package selection yet (function missing) just has no card.
+    const missing = error.code === 'PGRST202' || /could not find the function/i.test(error.message || '');
+    if (!missing) console.error(error);
+    pkgState = null;
+    pkgLoadError = !missing;
+  } else {
+    pkgState = data || null;
+    pkgLoadError = false;
+  }
+  renderPackageCard();
+}
+
+// Dashboard "My Package" card.
+function renderPackageCard(){
+  const box = document.getElementById('dbPackage');
+  const st = pkgState;
+  const chip = (text, red) => `<span class="dbx-chip${red ? ' red' : ''}">${escapeHtml(text)}</span>`;
+  if (pkgLoadError) {
+    box.hidden = false;
+    box.innerHTML = '<div class="dbx-kick">My Package</div><p class="dbx-text">We couldn’t load your package. Please refresh the page.</p>';
+    return;
+  }
+  const pick = st && st.pick;
+  if (!st || (!st.enabled && !pick)) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  const notice = `<div class="pkg-notice">${pkgNoticeHtml()}</div>`;
+  if (pick) {
+    const confirmed = pick.status === 'confirmed';
+    const price = fmtPeso(pick.display_price);
+    const note = confirmed ? 'The studio confirmed your package. Please contact us if you need to change it.'
+      : pkgCanChange() ? ''
+      : st.is_closed ? 'Package selection is closed.'
+      : st.enabled && !st.allow_change ? 'Changes aren’t allowed online. Please contact the studio if you need to change it.'
+      : '';
+    const frame = packageFrame(pick.package_name);
+    box.innerHTML = `
+      ${frame ? `<img class="pkg-thumb" src="${frame.src}" alt="${escapeHtml(frame.alt)}" loading="lazy" decoding="async" draggable="false">` : ''}
+      <div class="dbx-kick">My Package</div>
+      <div class="dbx-when">${escapeHtml(pick.package_name)}</div>
+      ${price ? `<div class="dbx-time">${escapeHtml(price)} <span class="pkg-ref">reference price</span></div>` : ''}
+      <div class="dbx-chips">${confirmed ? chip('Confirmed by studio', true) : chip('Selected')}${pick.selected_at ? chip('Chosen ' + new Date(pick.selected_at).toLocaleDateString('en-US', { timeZone: MANILA_TZ, month: 'short', day: 'numeric' })) : ''}</div>
+      ${notice}
+      ${note ? `<p class="dbx-text pkg-card-note">${escapeHtml(note)}</p>` : ''}
+      ${pkgCanChange() ? '<div class="dbx-acts"><button type="button" class="btn btn-ghost" data-open-package="change">Change package</button></div>' : ''}`;
+    return;
+  }
+  const none = !pkgPackages().length;
+  box.innerHTML = `
+    <div class="dbx-kick">My Package</div>
+    <div class="dbx-when">No package selected yet</div>
+    <p class="dbx-text">${none ? 'The studio hasn’t posted the packages for your school yet. Please check back soon.'
+      : st.is_closed ? 'Package selection is closed.'
+      : 'Pick the graduation package you want. No payment is needed to choose.'}</p>
+    ${notice}
+    ${none ? '' : `<div class="dbx-acts"><button type="button" class="btn ${st.is_closed ? 'btn-ghost' : 'btn-primary'}" data-open-package="pick">${st.is_closed ? 'View packages' : 'Choose a package'}</button></div>`}`;
+}
+
+function pkgStepsHtml(){
+  const steps = ['Account', 'Verify', 'Details'];
+  if (bookingState && (bookingState.enabled || bookingState.booking)) steps.push('Book');
+  return steps.map(s => `<div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">${s}</span></div>`).join('')
+    + '<div class="sb-step on" aria-current="step"><span class="sb-bar"></span><span class="sb-lbl">Package</span></div>';
+}
+
+function openPackagePicker(mode){
+  if (!pkgState) return;
+  pkgMode = mode;
+  pkgBusy = false;
+  const st = pkgState;
+  pkgPickId = null;
+  const card = document.querySelector('.pkg-modal-card');
+  card.classList.remove('pkg-is-done');
+  document.getElementById('pkgDone').classList.add('hidden');
+  const steps = document.getElementById('pkgSteps');
+  steps.innerHTML = mode === 'step' ? pkgStepsHtml() : '';
+  steps.classList.toggle('hidden', mode !== 'step');
+  document.getElementById('pkgTitle').textContent = mode === 'change' ? 'Change your package' : 'Choose your package';
+  const school = (bookingState && bookingState.school) || (currentProfile && currentProfile['School']) || '';
+  const cutoff = st.cutoff_at && !st.is_closed
+    ? ` · Choose by ${fmtManilaDate(st.cutoff_at)}, ${fmtManilaTime(st.cutoff_at)} (Philippine time)` : '';
+  document.getElementById('pkgSub').textContent = (school ? school + ' · ' : '') + 'Prices are for reference only.' + cutoff;
+  document.getElementById('pkgNotice').innerHTML = pkgNoticeHtml();
+  document.getElementById('pkgSkip').textContent = mode === 'step' ? 'Skip for now' : mode === 'change' ? 'Keep my package' : st.is_closed ? 'Close' : 'Not now';
+  clearAlert('pkgAlert');
+  if (st.is_closed) alertBox('pkgAlert', 'Package selection is closed.', 'error');
+  renderPackageCards();
+  document.getElementById('pkgModal').classList.remove('hidden');
+  document.body.classList.add('modal-open');
+  document.getElementById('pkgTitle').focus();
+}
+
+function renderPackageCards(){
+  const st = pkgState || {};
+  const list = pkgPackages();
+  const current = st.pick && st.pick.package_id;
+  const readOnly = !!st.is_closed || !st.enabled;
+  const grid = document.getElementById('pkgCards');
+  grid.innerHTML = list.length ? list.map(p => {
+    const mine = p.id === current;
+    const sel = p.id === pkgPickId;
+    const price = fmtPeso(p.display_price);
+    return `<button type="button" class="pkg-card${sel ? ' selected' : ''}${mine ? ' mine' : ''}" role="radio" aria-checked="${sel}" data-pkg="${escapeHtml(p.id)}" ${readOnly || mine ? 'disabled' : ''}>
+      ${packageArtHtml(p.name, 'pkg-art')}
+      <span class="pkg-card-top"><span class="pkg-name">${escapeHtml(p.name)}</span>${mine ? '<span class="pkg-tag">Your package</span>' : sel ? '<span class="pkg-tag">Selected</span>' : ''}</span>
+      ${price ? `<span class="pkg-price">${escapeHtml(price)}</span><span class="pkg-ref">reference price</span>` : ''}
+      ${inclusionList(p.inclusions)}
+    </button>`;
+  }).join('') : '<div class="sched-empty">The studio hasn’t posted the packages for your school yet. Please check back soon.</div>';
+  const confirm = document.getElementById('pkgConfirm');
+  confirm.classList.toggle('hidden', readOnly || !list.length);
+  confirm.disabled = pkgBusy || !pkgPickId;
+}
+
+function closePackagePicker(){
+  document.getElementById('pkgModal').classList.add('hidden');
+  if (document.getElementById('schedModal').classList.contains('hidden')) document.body.classList.remove('modal-open');
+}
+// Skip on the registration step is remembered on this device; elsewhere it only closes.
+function skipPackage(){
+  if (pkgBusy) return;
+  if (pkgMode === 'step') rememberPkgSkip();
+  closePackagePicker();
+}
+// After the booking step (or right away when there is none): open the package step if it's waiting.
+function maybeOpenPackageStep(){
+  if (!pkgStepPending() || sessionStorage.getItem(PKG_PROMPTED_KEY)) return;
+  sessionStorage.setItem(PKG_PROMPTED_KEY, '1');
+  openPackagePicker('step');
+}
+
+document.getElementById('pkgCards').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-pkg]');
+  if (!btn || btn.disabled || pkgBusy) return;
+  pkgPickId = btn.dataset.pkg;
+  clearAlert('pkgAlert');
+  renderPackageCards();
+});
+document.getElementById('pkgSkip').addEventListener('click', skipPackage);
+// The × closes the step for now; it comes back next visit until the student picks or skips.
+document.getElementById('pkgClose').addEventListener('click', () => { if (!pkgBusy) closePackagePicker(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !document.getElementById('pkgModal').classList.contains('hidden') && !pkgBusy) closePackagePicker();
+});
+document.getElementById('pkgDoneClose').addEventListener('click', () => { closePackagePicker(); showTab('tab-dashboard'); });
+
+document.getElementById('pkgConfirm').addEventListener('click', async () => {
+  if (!pkgPickId || pkgBusy) return;
+  clearAlert('pkgAlert');
+  const btn = document.getElementById('pkgConfirm');
+  const skip = document.getElementById('pkgSkip');
+  const idle = btn.textContent;
+  pkgBusy = true;
+  btn.disabled = true; skip.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Saving…';
+  const { data, error } = await rpc('student_select_package', { p_token: getSession(), p_package_id: pkgPickId });
+  pkgBusy = false;
+  btn.textContent = idle; skip.disabled = false;
+  if (error) {
+    if (error.handled) return;
+    alertBox('pkgAlert', escapeHtml(pkgErrText(error)), 'error');
+    // The rules changed meanwhile: reload the state so the cards and buttons match.
+    pkgPickId = null;
+    await refreshPackage();
+    renderPackageCards();
+    return;
+  }
+  const r = data || {};
+  await refreshPackage();
+  const price = fmtPeso(r.display_price);
+  document.getElementById('pkgDoneTitle').textContent = pkgMode === 'change' ? 'Package changed!' : 'Package saved!';
+  document.getElementById('pkgDoneWhat').textContent = (r.package_name || '') + (price ? ` · ${price}` : '');
+  document.getElementById('pkgDoneNotice').innerHTML = pkgNoticeHtml();
+  document.getElementById('pkgDone').classList.remove('hidden');
+  document.querySelector('.pkg-modal-card').classList.add('pkg-is-done');
+  document.getElementById('pkgDoneTitle').focus();
+});
+
+document.getElementById('dbPackage').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-open-package]');
+  if (!btn) return;
+  const mode = btn.dataset.openPackage;
+  btn.disabled = true;
+  await refreshPackage();   // latest packages and rules before showing the picker
+  if (mode === 'change' && !pkgCanChange()) return; // the card re-rendered with the reason
+  if (mode === 'pick' && (!pkgState || pkgState.pick)) return;
+  openPackagePicker(mode);
+});
 
 /* -------------------- RENDER PROFILE GRID -------------------- */
 function renderProfileGrid(){
@@ -2770,7 +3048,7 @@ document.getElementById('saveProfileBtn').addEventListener('click', async () => 
 
   const dn = (currentProfile['First Name'] || '').trim() || currentProfile['Username'] || '';
   document.getElementById('dashGreeting').textContent = dn ? `Welcome, ${dn}` : 'Welcome';
-  if (schoolChanged) { renderNotices(); refreshBooking(); }
+  if (schoolChanged) { renderNotices(); refreshBooking(); refreshPackage(); }
 });
 
 /* -------------------- STEP 2 — student info registration -------------------- */

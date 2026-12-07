@@ -1225,3 +1225,44 @@ html.route-loading::after{content:"";position:fixed;top:50%;left:50%;width:34px;
   border-radius:8px; cursor:pointer;}
 .cal-menu a:hover, .cal-menu button:hover, .cal-menu a:focus-visible, .cal-menu button:focus-visible{
   background:var(--off-bg); outline:none;}
+/* ---------- Package selection (registration step + My Package card; no payment) ---------- */
+.dbx-pkg{margin-top:22px;}
+.dbx-pkg .pkg-notice{margin:0 0 16px;}
+.pkg-card-note{margin:-6px 0 14px; font-size:13.5px;}
+.pkg-ref{font-family:var(--font-display); font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--fg-muted);}
+.pkg-notice{display:flex; gap:8px; align-items:flex-start; margin:0 0 16px; padding:11px 14px; border-radius:10px; border-left:4px solid var(--maroon); background:rgba(178,34,34,.07); color:var(--fg); font-family:var(--font-display); font-size:14px; font-weight:600; line-height:1.45; text-align:left;}
+.pkg-notice-ic{color:var(--maroon); font-size:16px; line-height:1.2;}
+.pkg-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:14px; margin:0 0 18px; padding:4px 2px 8px;}
+.pkg-card{display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:100%; padding:16px; text-align:left; cursor:pointer;
+  border:none; border-radius:12px; background:var(--surface); color:var(--fg); font-family:var(--font-display);
+  box-shadow:0 1px 3px rgba(0,0,0,.08), 0 8px 22px -8px rgba(0,0,0,.22); transition:box-shadow .15s, background .15s, transform .15s;}
+.pkg-card:hover:not(:disabled){box-shadow:0 2px 6px rgba(0,0,0,.1), 0 14px 30px -10px rgba(0,0,0,.3); transform:translateY(-1px);}
+.pkg-card:focus-visible{outline:2px solid var(--maroon); outline-offset:2px;}
+.pkg-card.selected{background:rgba(178,34,34,.04); box-shadow:0 2px 6px rgba(178,34,34,.18), 0 14px 30px -10px rgba(178,34,34,.45);}
+.pkg-card:disabled{cursor:default;}
+.pkg-card:disabled:not(.mine){opacity:.75;}
+.pkg-card.mine{box-shadow:0 1px 3px rgba(0,0,0,.06), 0 6px 16px -8px rgba(0,0,0,.16);}
+.pkg-card-top{display:flex; width:100%; justify-content:space-between; align-items:flex-start; gap:8px;}
+.pkg-name{font-size:16px; font-weight:800;}
+.pkg-tag{flex:none; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:3px 8px; border-radius:20px; background:var(--maroon); color:#fff;}
+.pkg-price{font-size:22px; font-weight:800; color:var(--maroon); margin-top:6px;}
+.pkg-incl{margin:10px 0 0; padding-left:18px; font-size:13px; line-height:1.55; color:var(--fg-muted);}
+.pkg-modal-card.pkg-is-done > :not(#pkgDone){display:none !important;}
+#pkgDone .pkg-notice{max-width:440px; margin:0 auto 20px;}
+:root[data-theme="dark"] .pkg-price, :root[data-theme="dark"] .pkg-notice-ic{color:#ff6b6b;}
+:root[data-theme="dark"] .pkg-notice{background:rgba(255,107,107,.12);}
+:root[data-theme="dark"] .pkg-card{box-shadow:0 1px 3px rgba(0,0,0,.55), 0 10px 24px -8px rgba(0,0,0,.9);}
+:root[data-theme="dark"] .pkg-card.mine{box-shadow:0 1px 3px rgba(0,0,0,.45), 0 6px 16px -8px rgba(0,0,0,.7);}
+:root[data-theme="dark"] .pkg-card.selected{background:rgba(255,107,107,.06); box-shadow:0 2px 6px rgba(0,0,0,.5), 0 14px 30px -10px rgba(255,107,107,.35);}
+@media (max-width:480px){ .pkg-grid{grid-template-columns:1fr;} }
+
+/* Package frame photos (same frames as the main site's "Frame styles" wall) */
+.pkg-art{display:flex; align-items:center; justify-content:center; width:100%; height:150px; margin:0 0 12px; border-radius:9px; background:var(--off-bg); padding:12px;}
+.pkg-art img{max-width:100%; max-height:100%; object-fit:contain; filter:drop-shadow(0 6px 10px rgba(0,0,0,.25));}
+.pkg-art.no-frame span{font-family:var(--font-display); font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--fg-muted);}
+.pkg-card:disabled:not(.mine) .pkg-art img{opacity:.85;}
+.dbx-pkg{position:relative;}
+.pkg-thumb{float:right; width:auto; max-width:180px; max-height:130px; margin:0 0 10px 18px; filter:drop-shadow(0 8px 14px rgba(0,0,0,.25));}
+.dbx-pkg::after{content:""; display:block; clear:both;}
+:root[data-theme="dark"] .pkg-art{background:rgba(255,255,255,.04);}
+@media (max-width:480px){ .pkg-art{height:170px;} .pkg-art.no-frame{height:44px; padding:0;} .pkg-thumb{max-width:110px; max-height:90px; margin-left:12px;} }

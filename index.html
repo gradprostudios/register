@@ -433,6 +433,9 @@
           </section>
         </div>
 
+        <!-- My Package (filled by renderPackageCard; hidden when the school has no package selection and no pick) -->
+        <section class="dbx-card dbx-pkg" id="dbPackage" aria-label="My package" hidden></section>
+
         <!-- Payment: no amounts are posted yet, so a note instead of ₱0 cards -->
         <section class="dbx-card dbx-pay">
           <span class="dbx-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg></span>
@@ -509,7 +512,7 @@
 <!-- ---------------- PICTORIAL SCHEDULE MODAL (book / reschedule / cancel) ---------------- -->
 <div class="sched-overlay hidden" id="schedModal" role="dialog" aria-modal="true" aria-labelledby="schedTitle">
   <div class="sched-card">
-    <div class="step-bar hidden" id="schedSteps" aria-label="Registration progress"><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Account</span></div><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Verify</span></div><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Details</span></div><div class="sb-step on" aria-current="step"><span class="sb-bar"></span><span class="sb-lbl">Book</span></div></div>
+    <div class="step-bar hidden" id="schedSteps" aria-label="Registration progress"><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Account</span></div><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Verify</span></div><div class="sb-step done"><span class="sb-bar"></span><span class="sb-lbl">Details</span></div><div class="sb-step on" aria-current="step"><span class="sb-bar"></span><span class="sb-lbl">Book</span></div><div class="sb-step hidden" id="schedStepPkg"><span class="sb-bar"></span><span class="sb-lbl">Package</span></div></div>
     <div class="sched-done hidden" id="schedDone" role="status">
       <div class="sd-icon" aria-hidden="true">&#10003;</div>
       <h2 class="sd-title" id="schedDoneTitle" tabindex="-1">You're booked!</h2>
@@ -558,6 +561,40 @@
     <div class="sched-actions">
       <button type="button" class="btn btn-ghost" id="schedSkip">Skip for now</button>
       <button type="button" class="btn btn-primary" id="schedConfirm" disabled>Confirm Pictorial Schedule</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---------------- PACKAGE PICKER (registration step + "Change package"; no payment) ---------------- -->
+<div class="sched-overlay hidden" id="pkgModal" role="dialog" aria-modal="true" aria-labelledby="pkgTitle">
+  <div class="sched-card pkg-modal-card">
+    <div class="step-bar hidden" id="pkgSteps" aria-label="Registration progress"></div>
+    <div class="sched-done hidden" id="pkgDone" role="status">
+      <div class="sd-icon" aria-hidden="true">&#10003;</div>
+      <h2 class="sd-title" id="pkgDoneTitle" tabindex="-1">Package saved!</h2>
+      <p class="sd-sub">The studio will confirm your package. You can see it any time on your dashboard.</p>
+      <div class="sd-when" id="pkgDoneWhat"></div>
+      <div class="pkg-notice" id="pkgDoneNotice"></div>
+      <div class="sched-actions">
+        <button type="button" class="btn btn-primary" id="pkgDoneClose">Go to my dashboard</button>
+      </div>
+    </div>
+    <div class="sched-head">
+      <div>
+        <div class="eyebrow sched-eyebrow">Your Package</div>
+        <h2 class="sched-title" id="pkgTitle" tabindex="-1">Choose your package</h2>
+        <p class="sched-sub" id="pkgSub"></p>
+      </div>
+      <button type="button" class="sched-close" id="pkgClose" aria-label="Close">&times;</button>
+    </div>
+
+    <div class="pkg-notice" id="pkgNotice"></div>
+    <div id="pkgAlert"></div>
+    <div class="pkg-grid" id="pkgCards" role="radiogroup" aria-labelledby="pkgTitle"></div>
+
+    <div class="sched-actions">
+      <button type="button" class="btn btn-ghost" id="pkgSkip">Skip for now</button>
+      <button type="button" class="btn btn-primary" id="pkgConfirm" disabled>Confirm choice</button>
     </div>
   </div>
 </div>
