@@ -2548,7 +2548,7 @@ function pkgErrText(error){
   return PKG_ERROR_TEXT[m] || ERROR_TEXT[m] || 'Something went wrong. Please try again.';
 }
 // The frame each package comes with, matched by its name: the same frame photos as the
-// "Frame styles" wall on gradprostudios.com (files in /portal/frames). Basic has no frame.
+// "Frame styles" wall on gradprostudios.com (files in /portal/frames). Basic has no frame, so no picture.
 const PACKAGE_FRAMES = [
   [/ruby/i, 'frame-04', 'Ruby floating frame (14 × 24 in)'],
   [/ultimate/i, 'frame-03', 'Ultimate floating frame (12 × 13 in)'],
@@ -2564,7 +2564,7 @@ function packageArtHtml(name, cls){
   const f = packageFrame(name);
   return f
     ? `<span class="${cls}"><img src="${f.src}" alt="${escapeHtml(f.alt)}" loading="lazy" decoding="async" draggable="false"></span>`
-    : `<span class="${cls} no-frame"><span>Prints only</span></span>`;
+    : '';   // Prints-only packages (no frame) show no picture
 }
 
 // '₱1,500'
