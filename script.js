@@ -1102,6 +1102,9 @@ const ADDU_SCHOOL = 'ateneo de davao university';
 const ADDU_MINOR_COURSE = 'bachelor of arts in interdisciplinary studies';
 const normKey = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
 function isAdduSchool(v){ return normKey(v) === ADDU_SCHOOL; }
+// Schools that don't ask for a College (the box is hidden and saved as '').
+const NO_COLLEGE_SCHOOLS = ['san pedro college'];
+function asksCollege(school){ return !NO_COLLEGE_SCHOOLS.includes(normKey(school)); }
 
 // ================================================================
 //  COURSES PER SCHOOL (tables school_courses, course_majors, course_minors)
@@ -1286,7 +1289,7 @@ function levelValues(prefix){
   const out = { level: lvl, prefix, College: '', Course: '', Major: '', Strand: '', Section: '', Grade: '' };
   if (lvl === 'shs') { out.Strand = g('Course'); out.Section = g('Major'); }
   else if (lvl === 'jhs' || lvl === 'gs') { out.Grade = g('Course'); out.Section = g('Major'); }
-  else { out.College = g('College'); out.Course = g('Course'); out.Major = majorShown(prefix) ? g('Major') : ''; }
+  else { out.College = asksCollege(schoolOf(prefix)) ? g('College') : ''; out.Course = g('Course'); out.Major = majorShown(prefix) ? g('Major') : ''; }
   return out;
 }
 // Strand / Grade Level are required for their levels; a school with its own course list needs one
@@ -1315,7 +1318,7 @@ function applyLevelUI(prefix, lvl){
   if (ci) ci.placeholder = L.cph;
   if (mi) mi.placeholder = L.mph;
   const wrap = document.getElementById(prefix + 'CollegeWrap');
-  if (wrap) wrap.classList.toggle('hidden', lvl !== 'college');
+  if (wrap) wrap.classList.toggle('hidden', lvl !== 'college' || !asksCollege(schoolOf(prefix)));
 }
 
 // Called whenever the School box changes. School first: on the registration screen nothing else
@@ -2803,7 +2806,7 @@ function renderProfileGrid(){
     const ns = (k) => currentProfile[k] || 'Not set yet';
     const eduRows = lvlNow === 'shs' ? [['Strand', ns('Strand')], ['Section', ns('Section')]]
       : (lvlNow === 'jhs' || lvlNow === 'gs') ? [['Grade level', ns('Grade')], ['Section', ns('Section')]]
-      : [['College', ns('College')], ['Course', ns('Course')], ['Major', ns('Major')],
+      : [...(asksCollege(currentProfile['School']) ? [['College', ns('College')]] : []), ['Course', ns('Course')], ['Major', ns('Major')],
          ...(isAdduSchool(currentProfile['School']) && normKey(currentProfile['Course']) === ADDU_MINOR_COURSE
            ? [['Minor', ns('Minor')]] : [])];
     const rows = [
@@ -2876,7 +2879,7 @@ function renderProfileGrid(){
         : `<input type="text" id="edit_School" value="${escapeHtml(p['School'] || '')}" autocomplete="off" placeholder="Type to search your school">
       <div class="suggest-list" id="edit_SchoolList"></div>`}
     </div>
-    <div class="profile-field span-2 suggest-wrap${lv0 === 'college' ? '' : ' hidden'}" id="edit_CollegeWrap">
+    <div class="profile-field span-2 suggest-wrap${lv0 === 'college' && asksCollege(p['School']) ? '' : ' hidden'}" id="edit_CollegeWrap">
       <label class="eyebrow" for="edit_College">College</label>
       <input type="text" id="edit_College" value="${escapeHtml(p['College'] || '')}" autocomplete="off" placeholder="Type to search (leave blank if none)">
       <div class="suggest-list" id="edit_CollegeList"></div>
