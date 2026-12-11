@@ -3,7 +3,39 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
-<title>Grad Pro Studios — Student Portal</title>
+<title>Log in — Grad Pro Studios</title>
+<meta name="description" content="Log in to the Grad Pro Studios Student Portal to see your pictorial schedule, your package and your graduation photos.">
+<link rel="canonical" href="https://www.gradprostudios.com/login">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Grad Pro Studios">
+<meta property="og:title" content="Log in — Grad Pro Studios">
+<meta property="og:description" content="Log in to the Grad Pro Studios Student Portal to see your pictorial schedule, your package and your graduation photos.">
+<meta property="og:url" content="https://www.gradprostudios.com/login">
+<meta property="og:image" content="https://www.gradprostudios.com/web/og-image.jpg">
+<script>
+// SEO only: /login, /register and /dashboard are this same file, so give each its own
+// title, description and canonical. /dashboard is private and is never indexed.
+(function(){
+  var pages = {
+    register: ['Register — Grad Pro Studios', 'Register for the Grad Pro Studios Student Portal with your Google account, fill in your details and get ready for your graduation pictorial.'],
+    dashboard: ['Student Portal — Grad Pro Studios', 'Your Grad Pro Studios Student Portal.']
+  };
+  var m = location.pathname.match(/^\/(register|dashboard)\/?$/);
+  if (!m) return;
+  var p = pages[m[1]], url = 'https://www.gradprostudios.com/' + m[1];
+  document.title = p[0];
+  function set(sel, attr, v){ var el = document.querySelector(sel); if (el) el.setAttribute(attr, v); }
+  set('meta[name="description"]', 'content', p[1]);
+  set('meta[property="og:title"]', 'content', p[0]);
+  set('meta[property="og:description"]', 'content', p[1]);
+  set('meta[property="og:url"]', 'content', url);
+  set('link[rel="canonical"]', 'href', url);
+  if (m[1] === 'dashboard') {
+    var r = document.createElement('meta'); r.name = 'robots'; r.content = 'noindex, nofollow';
+    document.head.appendChild(r);
+  }
+})();
+</script>
 <meta name="theme-color" content="#ffffff">
 <script>
 // Apply the saved theme (or the device's light/dark setting) before first paint, so dark mode
