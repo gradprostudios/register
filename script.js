@@ -1685,9 +1685,18 @@ function needsBooking(){
   return !!(bookingState && bookingState.enabled && !bookingState.booking);
 }
 // No cutoff: students can reschedule or cancel any time until their slot starts.
+// A missed pictorial (its day is over and it was never marked completed) can be changed again.
 function hasBookingStarted(){
   const b = bookingState && bookingState.booking;
-  return !!b && new Date(b.slot_start).getTime() <= Date.now();
+  return !!b && new Date(b.slot_start).getTime() <= Date.now() && !isMissedBooking();
+}
+// Still "booked" after the pictorial's day (Philippine time) has ended: the student didn't come,
+// since the desktop app marks a student completed once their pictures are in. On the day itself
+// it is not missed yet, because staff may still be filling in the pictures.
+function isMissedBooking(){
+  const b = bookingState && bookingState.booking;
+  return !!b && b.status !== 'completed'
+    && manilaDateKey(b.slot_start) < manilaDateKey(new Date().toISOString());
 }
 // The studio's desktop app marks the booking completed once the student's pictures are picked.
 // An older API without "status" means the booking is still active.
@@ -1777,6 +1786,18 @@ function renderDashboardPictorial(loadError){
       <div class="dbx-time">${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))} · Philippine time</div>
       <p class="dbx-text">Your pictorial is done. Thank you for coming!</p>
       <div class="dbx-chips">${chip('Completed')}${schoolChip}</div>`;
+    return;
+  }
+  if (b && isMissedBooking()) {
+    const noChange = changesLocked();
+    sub.textContent = noChange ? 'You missed your pictorial. Please contact the studio.' : 'You missed your pictorial. Pick a new schedule.';
+    box.innerHTML = `
+      <div class="dbx-kick">Your pictorial</div>
+      <div class="dbx-when">${escapeHtml(fmtManilaDate(b.slot_start))}</div>
+      <div class="dbx-time">${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))} · Philippine time</div>
+      <p class="dbx-text">${noChange ? escapeHtml(CHANGES_LOCKED_TEXT) : 'We didn’t see you at this schedule. Pick a new date and time.'}</p>
+      <div class="dbx-chips">${chip('Missed')}${schoolChip}</div>
+      ${noChange ? '' : '<div class="dbx-acts"><button type="button" class="btn btn-primary" id="dbReschedBtn">Reschedule</button></div>'}`;
     return;
   }
   if (b) {
@@ -1905,21 +1926,23 @@ function renderAppointments(loadError){
 
   // Students change their own booking straight away (no staff approval) until the slot starts.
   const locked = hasBookingStarted() || changesLocked();
+  const missed = isMissedBooking();
   const changeNote = locked
     ? `<div class="notice-meta">${escapeHtml(changeBlockedText())}</div>`
+    : missed ? '<div class="notice-meta">You missed this schedule. Use Reschedule to pick a new one.</div>'
     : '<div class="notice-meta">You can reschedule or cancel any time before your schedule starts.</div>';
   const actions = `<div class="appt-actions">
        ${locked ? '' : `<button type="button" class="btn btn-primary btn-inline" data-request="reschedule">Reschedule</button>
        <button type="button" class="btn btn-ghost btn-inline" data-request="cancel">Cancel booking</button>`}
-       <button type="button" class="btn btn-ghost btn-inline" id="apptCalendarBtn" aria-haspopup="menu" aria-expanded="false">Add to calendar</button>
+       ${missed ? '' : '<button type="button" class="btn btn-ghost btn-inline" id="apptCalendarBtn" aria-haspopup="menu" aria-expanded="false">Add to calendar</button>'}
      </div>`;
 
   list.innerHTML = `
     <div class="notice-row full">
-      <div class="notice-title">Pictorial <span class="appt-status confirmed">Booked</span></div>
+      <div class="notice-title">Pictorial ${missed ? '<span class="appt-status">Missed</span>' : '<span class="appt-status confirmed">Booked</span>'}</div>
       <div class="appt-when">${escapeHtml(fmtManilaDate(b.slot_start))}</div>
       <div class="notice-body">${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))} (Philippine time)${st.school ? ' · ' + escapeHtml(st.school) : ''}</div>
-      ${hasBookingStarted() ? '' : `<div class="arrive-note">${arriveByHtml(b.slot_start)}</div>`}
+      ${hasBookingStarted() || missed ? '' : `<div class="arrive-note">${arriveByHtml(b.slot_start)}</div>`}
       ${reqHtml}
       ${actions}
       ${changeNote}
@@ -2328,7 +2351,9 @@ async function loadSlots(){
 
 // The student's booked Hair & Makeup when it is tied to the pictorial (linked mode), else null.
 function linkedHmu(){
-  return hmuState && hmuState.mode === 'linked' && hmuState.hmu ? hmuState.hmu : null;
+  const h = hmuState && hmuState.mode === 'linked' && hmuState.hmu;
+  // A Hair & Makeup time that is already over (missed with the pictorial) doesn't limit the new day.
+  return h && new Date(h.slot_end).getTime() > Date.now() ? h : null;
 }
 // A pictorial slot keeps a linked HMU valid: same Manila day, starting when the HMU ends or later.
 // Same rule as the database (student_reschedule refuses anything else with hmu_conflict).
