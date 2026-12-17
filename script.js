@@ -200,6 +200,7 @@ const ERROR_TEXT = {
   wrong_school: 'That slot is for a different school.',
   slot_unavailable: 'That time slot is no longer available. Please pick another time.',
   booking_closed: 'Pictorial booking is currently closed for your school.',
+  rebook_not_allowed: 'You missed your pictorial schedule. Please message the studio so they can allow you to pick a new one.',
   slot_not_found: 'That time slot no longer exists. Please pick another time.',
   past_cutoff: 'It is too close to your pictorial schedule to change it online. Please contact the studio.',
   changes_locked: 'Your pictorial schedule is final. Changes are no longer allowed online. Please contact the studio if you need help.',
@@ -1685,20 +1686,25 @@ function needsBooking(){
   return !!(bookingState && bookingState.enabled && !bookingState.booking);
 }
 // No cutoff: students can reschedule or cancel any time until their slot starts.
-// A missed pictorial (its day is over and it was never marked completed) can be changed again.
+// After it starts, only a rebook the studio allowed (see rebookOpen) can change it.
 function hasBookingStarted(){
   const b = bookingState && bookingState.booking;
-  return !!b && new Date(b.slot_start).getTime() <= Date.now() && !isMissedBooking();
+  return !!b && new Date(b.slot_start).getTime() <= Date.now() && !rebookOpen();
 }
-// Still "booked" after the pictorial's day (Philippine time) has ended: the student didn't come,
-// since the desktop app marks a student completed once their pictures are in. On the day itself
-// it is not missed yet, because staff may still be filling in the pictures. A student with at least
-// one picture came (has_pictures, from student_booking_state), so that isn't missed either.
+// Still "booked" after the slot ended and no pictures (has_pictures, from student_booking_state):
+// the student didn't come. They can pick a new schedule once the studio allows it (rebookOpen).
 function isMissedBooking(){
   const b = bookingState && bookingState.booking;
-  return !!b && b.status !== 'completed' && !b.has_pictures
-    && manilaDateKey(b.slot_start) < manilaDateKey(new Date().toISOString());
+  return !!b && b.status !== 'completed' && !b.has_pictures && new Date(b.slot_end).getTime() <= Date.now();
 }
+// The studio ticked "Allow Rebook" for this student (desktop app): once the slot has started, one
+// change right away. Same rule as _student_active_booking in the database.
+function rebookOpen(){
+  const b = bookingState && bookingState.booking;
+  return !!b && b.status !== 'completed' && b.rebook_allowed === true
+    && new Date(b.slot_start).getTime() <= Date.now();
+}
+const MISSED_ASK_TEXT = 'You missed your pictorial schedule. Please message the studio so they can allow you to pick a new one.';
 // The studio's desktop app marks the booking completed once the student's pictures are picked.
 // An older API without "status" means the booking is still active.
 function isPictorialDone(){
@@ -1709,7 +1715,10 @@ const BOOKING_STARTED_TEXT = 'Your pictorial schedule has already started, so it
 // Some schools lock bookings: once booked, the schedule is final (no reschedule or cancel online).
 const CHANGES_LOCKED_TEXT = 'Your pictorial schedule is final. Changes are no longer allowed online. Please contact the studio if you need help.';
 function changesLocked(){ return !!(bookingState && bookingState.changes_locked); }
-function changeBlockedText(){ return hasBookingStarted() ? BOOKING_STARTED_TEXT : changesLocked() ? CHANGES_LOCKED_TEXT : ''; }
+function changeBlockedText(){
+  return hasBookingStarted() ? (isMissedBooking() ? MISSED_ASK_TEXT : BOOKING_STARTED_TEXT)
+    : changesLocked() ? CHANGES_LOCKED_TEXT : '';
+}
 
 // The API returns at most 1000 rows per request; a school with short slots can have more.
 async function fetchAvailability(token){
@@ -1789,16 +1798,16 @@ function renderDashboardPictorial(loadError){
       <div class="dbx-chips">${chip('Completed')}${schoolChip}</div>`;
     return;
   }
-  if (b && isMissedBooking()) {
-    const noChange = changesLocked();
-    sub.textContent = noChange ? 'You missed your pictorial. Please contact the studio.' : 'You missed your pictorial. Pick a new schedule.';
+  if (b && (isMissedBooking() || rebookOpen())) {
+    const open = rebookOpen();
+    sub.textContent = open ? 'The studio allowed you to pick a new schedule.' : 'You missed your pictorial.';
     box.innerHTML = `
       <div class="dbx-kick">Your pictorial</div>
       <div class="dbx-when">${escapeHtml(fmtManilaDate(b.slot_start))}</div>
       <div class="dbx-time">${escapeHtml(fmtSlotRange(b.slot_start, b.slot_end))} · Philippine time</div>
-      <p class="dbx-text">${noChange ? escapeHtml(CHANGES_LOCKED_TEXT) : 'We didn’t see you at this schedule. Pick a new date and time.'}</p>
-      <div class="dbx-chips">${chip('Missed')}${schoolChip}</div>
-      ${noChange ? '' : '<div class="dbx-acts"><button type="button" class="btn btn-primary" id="dbReschedBtn">Reschedule</button></div>'}`;
+      <p class="dbx-text">${open ? 'Pick a new date and time. You can change it one time.' : escapeHtml(MISSED_ASK_TEXT)}</p>
+      <div class="dbx-chips">${chip(open ? 'Rebook allowed' : 'Missed', open)}${schoolChip}</div>
+      ${open ? '<div class="dbx-acts"><button type="button" class="btn btn-primary" id="dbReschedBtn">Reschedule</button></div>' : ''}`;
     return;
   }
   if (b) {
@@ -1927,10 +1936,10 @@ function renderAppointments(loadError){
 
   // Students change their own booking straight away (no staff approval) until the slot starts.
   const locked = hasBookingStarted() || changesLocked();
-  const missed = isMissedBooking();
+  const missed = isMissedBooking() || rebookOpen();
   const changeNote = locked
     ? `<div class="notice-meta">${escapeHtml(changeBlockedText())}</div>`
-    : missed ? '<div class="notice-meta">You missed this schedule. Use Reschedule to pick a new one.</div>'
+    : missed ? '<div class="notice-meta">The studio allowed you to change this schedule one time. Use Reschedule to pick a new one.</div>'
     : '<div class="notice-meta">You can reschedule or cancel any time before your schedule starts.</div>';
   const actions = `<div class="appt-actions">
        ${locked ? '' : `<button type="button" class="btn btn-primary btn-inline" data-request="reschedule">Reschedule</button>
@@ -2501,7 +2510,7 @@ document.getElementById('schedConfirm').addEventListener('click', async () => {
     }
     if (code === 'booking_started' || code === 'past_cutoff') { alertBox('schedAlert', escapeHtml(BOOKING_STARTED_TEXT), 'error'); await refreshBooking(); return; }
     rpcFail('schedAlert', res.error);
-    if (code === 'already_booked' || code === 'already_completed' || code === 'request_pending' || code === 'no_active_booking' || code === 'booking_closed' || code === 'changes_locked') await refreshBooking();
+    if (code === 'already_booked' || code === 'already_completed' || code === 'request_pending' || code === 'no_active_booking' || code === 'booking_closed' || code === 'changes_locked' || code === 'rebook_not_allowed') await refreshBooking();
     return;
   }
 
