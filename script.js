@@ -1692,10 +1692,11 @@ function hasBookingStarted(){
 }
 // Still "booked" after the pictorial's day (Philippine time) has ended: the student didn't come,
 // since the desktop app marks a student completed once their pictures are in. On the day itself
-// it is not missed yet, because staff may still be filling in the pictures.
+// it is not missed yet, because staff may still be filling in the pictures. A student with at least
+// one picture came (has_pictures, from student_booking_state), so that isn't missed either.
 function isMissedBooking(){
   const b = bookingState && bookingState.booking;
-  return !!b && b.status !== 'completed'
+  return !!b && b.status !== 'completed' && !b.has_pictures
     && manilaDateKey(b.slot_start) < manilaDateKey(new Date().toISOString());
 }
 // The studio's desktop app marks the booking completed once the student's pictures are picked.
